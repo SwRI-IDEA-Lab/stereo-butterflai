@@ -83,6 +83,67 @@ grid:
     block: 4                    # 4x4 block mean of the native array
   analysis_lat_limit: 60.0      # all science statistics are |lat| < this
 
+# ---------------------------------------------------------------- geometry
+# W2.  SPICE supplies the POSITION VECTOR; sunpy supplies the CARRINGTON
+# CONVENTION.  Nothing else in this repository defines Carrington, which is
+# what makes the SPICE-vs-Horizons cross-check a statement about WHERE THE
+# SPACECRAFT WAS rather than about what Carrington means.
+#
+# The product is built OFFLINE from the mirrored kernels.  JPL Horizons is a
+# cross-check that runs in verify_w2.py and never in the build path: an
+# unattended run must not be able to stall on a live web service, and a W2
+# product must be reproducible years later from the kernel mirror alone.
+geometry:
+  kernel_root: "https://soho.nascom.nasa.gov/solarsoft/stereo/gen/data/spice/"
+
+  # Exact sizes, not nominal -- the same policy as harvest.expected_bytes, so
+  # every download is integrity-checked for free.  The depm files are the
+  # DEFINITIVE ephemerides (reconstructed), not the predicted ones.  The set
+  # spans the harvest window with overlap; fetch_kernels.py asserts that the
+  # union actually covers it continuously before any ephemeris is computed.
+  kernels:
+    - {path: gen/naif0012.tls,                    bytes: 5257}      # leapseconds
+    - {path: gen/pck00010.tpc,                    bytes: 126143}    # body constants
+    - {path: gen/heliospheric.tf,                 bytes: 9767}      # HCI / HEEQ frames
+    - {path: gen/de405.bsp,                       bytes: 10898432}  # planetary ephemeris
+    - {path: depm/ahead/ahead_2010_208_01.depm.bsp,   bytes: 7432192}
+    - {path: depm/ahead/ahead_2012_138_01.depm.bsp,   bytes: 5435392}
+    - {path: depm/ahead/ahead_2013_130_01.depm.bsp,   bytes: 3139584}
+    - {path: depm/ahead/ahead_2015_076_01.depm.bsp,   bytes: 5599232}
+    - {path: depm/ahead/ahead_2015_219_01.depm.bsp,   bytes: 6753280}
+    - {path: depm/ahead/ahead_2018_019_01.depm.bsp,   bytes: 7375872}
+    - {path: depm/behind/behind_2010_203_01.depm.bsp, bytes: 7392256}
+    - {path: depm/behind/behind_2011_193_01.depm.bsp, bytes: 3228672}
+    - {path: depm/behind/behind_2012_265_01.depm.bsp, bytes: 3544064}
+    - {path: depm/behind/behind_2014_002_01.depm.bsp, bytes: 4037632}
+    - {path: depm/behind/behind_2014_271_01.depm.bsp, bytes: 2298880}
+    - {path: depm/behind/behind_2016_256_01.depm.bsp, bytes: 190464}
+
+  # The three contributing observers.  SDO sits ~42000 km from Earth centre,
+  # which is 2.8e-4 AU and so 0.016 deg of Carrington longitude as seen from
+  # the Sun -- two orders below the 0.4 deg working pixel.  Earth is therefore
+  # used for the SDO/AIA component, and verify_w2.py measures the offset
+  # rather than asserting it is small.
+  observers: [Earth, STEREO-A, STEREO-B]
+  naif_ids:  {STEREO-A: -234, STEREO-B: -235}
+
+  ephemeris_source:  spice     # the product.  horizons is the cross-check.
+  carrington_source: sunpy     # the ONE Carrington definition in this project
+  horizons_tol_deg:  0.01      # verify_w2 fails above this
+
+  # STEREO-B was lost 2014-10-01, inside the harvest window and after the
+  # science window ends.  Frames past the last B ephemeris legitimately have
+  # two observers, not three; the winner map carries a "nobody" state and this
+  # is not an error.
+  b_contact_lost: 2014-10-01
+
+  # The seam / Carrington-convention measurement (W2 section 3d).  A few
+  # hundred frames spanning 2011-02 -> 2014-08 resolves an annual term over
+  # 3.6 years with margin.
+  seam_sample:    400
+  seam_lat_limit: 45.0
+  seam_half_width_deg: 12.0    # window either side of a predicted seam
+
 # ---------------------------------------------------------------- storage
 storage:
   working_format: zarr          # zarr v3, one chunk per frame

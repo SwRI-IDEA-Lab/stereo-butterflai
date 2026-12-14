@@ -29,7 +29,8 @@ from .. import grid
 from ..config import config_hash, load_config
 
 __all__ = ["create_cube", "open_cube", "write_frame", "to_hdf5", "from_hdf5",
-           "cube_attrs"]
+           "cube_attrs", "create_geometry_cube", "write_geometry_frame",
+           "open_geometry_root"]
 
 _VAR = "euv304"
 _VALID = "valid"
@@ -196,3 +197,92 @@ def from_hdf5(path: str | Path) -> xr.Dataset:
         for name in (_VAR, _VALID, _COVER):
             ds[name].attrs.update(dict(f[name].attrs))
     return ds
+
+
+# ------------------------------------------------------------ W2 geometry
+
+_MU = "mu"
+_WINNER = "winner"
+
+
+def create_geometry_cube(path: str | Path, times: Sequence[Any], *,
+                         overwrite: bool = False) -> Path:
+    """Create the W2 geometry cube: ``mu`` and ``winner``, one chunk per frame.
+
+    Same grid, same time axis and same chunking as the data cube, so W3 can
+    regress intensity on emission angle as a plain aligned-xarray operation
+    with no recomputation inside the loop.
+
+    The cube is DERIVED, not primary: ``data/geometry/observers.parquet`` is
+    the product of record, and ``geometry.emission.nearest_mu`` reproduces any
+    frame from its nine numbers in about a millisecond.  The redundancy is
+    paid for in bytes (~5.5 GB on /d0) and guarded by a test that the stored
+    copy is bitwise what the function returns, so it cannot drift.
+    """
+    cfg = load_config()
+    path = Path(path)
+    nt = len(times)
+    shape = (nt, grid.WORKING_NLAT, grid.WORKING_NLON)
+
+    ds = xr.Dataset(
+        {
+            _MU: (("time", "lat", "lon"), np.full(shape, np.nan, dtype="float32")),
+            _WINNER: (("time", "lat", "lon"), np.zeros(shape, dtype="uint8")),
+        },
+        coords=_coords(times),
+        attrs=cube_attrs(
+            product="W2 geometry",
+            carrington_source=cfg.geometry["carrington_source"],
+            ephemeris_source=cfg.geometry["ephemeris_source"],
+        ),
+    )
+    ds[_MU].attrs.update(
+        long_name="cos(emission angle) to the best-placed observer",
+        note=("Exact at finite distance: mu = (D rho - 1)/sqrt(D^2 + 1 - 2 D rho) "
+              "with D the observer distance in solar radii.  NaN where NO observer "
+              "sees the pixel -- unobserved and seen-edge-on are different "
+              "statements, and conflating them is defect D15 in miniature."),
+    )
+    ds[_WINNER].attrs.update(
+        long_name="which observer is best placed for this pixel",
+        flag_values=[0, 1, 2, 3],
+        flag_meanings="nobody Earth STEREO-A STEREO-B",
+        note=("argmax mu.  The compositor's own rule is winner-takes-all by "
+              "apparent distance from disk centre, which is NOT identical near "
+              "a seam; see geometry/seams.py, which measures which rule the "
+              "data actually follow."),
+    )
+
+    chunks = tuple(cfg.storage["chunk"])
+    enc = {_MU: {"chunks": chunks}, _WINNER: {"chunks": chunks}}
+    ds.to_zarr(path, mode="w" if overwrite else "w-", encoding=enc, consolidated=False)
+    return path
+
+
+def open_geometry_root(path: str | Path):
+    """A writable zarr handle to reuse across frames.
+
+    Re-opening the group per frame re-reads its metadata from disk every time.
+    Across 2928 frames that dominates the cost of building the cube -- W1
+    hid the same cost behind 40 parallel workers; this stage is serial, so it
+    opens once.
+    """
+    import zarr
+    return zarr.open_group(str(path), mode="r+")
+
+
+def write_geometry_frame(path: str | Path, index: int, mu: np.ndarray,
+                         winner: np.ndarray, root: Any = None) -> None:
+    """Write one geometry frame in place.  Safe to call concurrently.
+
+    Pass ``root`` from :func:`open_geometry_root` to avoid re-opening the
+    group for every frame.
+    """
+    if mu.shape != (grid.WORKING_NLAT, grid.WORKING_NLON):
+        raise ValueError(f"mu shape {mu.shape} is not the working grid")
+    if winner.shape != mu.shape:
+        raise ValueError(f"winner shape {winner.shape} != mu shape {mu.shape}")
+    if root is None:
+        root = open_geometry_root(path)
+    root[_MU][index] = mu.astype("float32")
+    root[_WINNER][index] = winner.astype("uint8")

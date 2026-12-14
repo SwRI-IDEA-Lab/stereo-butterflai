@@ -19,7 +19,7 @@ from typing import Any, Sequence
 import yaml
 
 __all__ = ["Config", "load_config", "config_hash", "section_hash", "repo_root",
-           "CONFIG_PATH", "INGEST_SECTIONS"]
+           "CONFIG_PATH", "INGEST_SECTIONS", "GEOMETRY_SECTIONS"]
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CONFIG_PATH = REPO_ROOT / "config" / "project.yaml"
@@ -66,6 +66,7 @@ class Config:
     archive: dict[str, Any]
     harvest: dict[str, Any]
     grid: dict[str, Any]
+    geometry: dict[str, Any]
     storage: dict[str, Any]
     paths: dict[str, Path]
     references: dict[str, Path]
@@ -110,13 +111,17 @@ def config_hash(raw: dict[str, Any]) -> str:
 #: Config sections the FITS -> cube ingest actually depends on.
 INGEST_SECTIONS = ("archive", "grid", "preregistered")
 
+#: Config sections the W2 geometry products actually depend on.
+GEOMETRY_SECTIONS = ("geometry", "grid")
+
+
 def section_hash(raw: dict[str, Any], sections: Sequence[str]) -> str:
     """SHA-256 over NAMED SECTIONS of the config, same construction as above.
 
     WHY THIS EXISTS.  :func:`config_hash` covers the whole file, and W1's
     ingest ledger refused any row carrying a different one.  That is right in
     spirit -- "resumption must mean *this work is already done*" -- but wrong
-    in scope: adding an unrelated block later marked all 2928
+    in scope: adding an unrelated block (W2's ``geometry:``) marked all 2928
     ingested frames stale even though nothing the ingest reads had changed.
     At W1 scale that is 76 seconds; after W4 it is a full detection re-run and
     after W7 a catalogue rebuild.
@@ -156,6 +161,7 @@ def load_config(path: str | Path | None = None, *, reload: bool = False) -> Conf
         archive=raw["archive"],
         harvest=raw["harvest"],
         grid=raw["grid"],
+        geometry=raw["geometry"],
         storage=raw["storage"],
         paths={k: Path(v) for k, v in raw["paths"].items()},
         references={k: Path(v) for k, v in raw["references"].items()},
@@ -221,3 +227,43 @@ def _validate(cfg: Config) -> None:
             f"got {p.low_signal_floor}"
         )
 
+    # ------------------------------------------------------------- geometry
+    g2 = cfg.geometry
+    if g2["carrington_source"] != "sunpy":
+        raise ValueError(
+            "geometry.carrington_source must be 'sunpy': SPICE supplies the "
+            "position vector and sunpy supplies the Carrington convention, "
+            "and this project defines Carrington in exactly one place "
+            "(docs/conventions.md section 1)"
+        )
+    if g2["ephemeris_source"] != "spice":
+        raise ValueError(
+            "geometry.ephemeris_source must be 'spice': the product is built "
+            "offline from mirrored kernels.  JPL Horizons is the cross-check "
+            "in verify_w2.py and must never sit in the build path, or an "
+            "unattended run can stall on a web service being down"
+        )
+    if not g2["kernels"]:
+        raise ValueError("geometry.kernels is empty")
+    for k in g2["kernels"]:
+        if not isinstance(k.get("bytes"), int) or k["bytes"] <= 0:
+            raise ValueError(
+                f"geometry kernel {k.get('path')!r} needs an exact positive "
+                "'bytes'; the exact size is what verifies every download"
+            )
+    if set(g2["naif_ids"]) - set(g2["observers"]):
+        raise ValueError("geometry.naif_ids names an observer not in geometry.observers")
+    if "Earth" not in g2["observers"]:
+        raise ValueError("geometry.observers must include Earth (the SDO/AIA component)")
+    if not 0 < float(g2["horizons_tol_deg"]) < 1.0:
+        raise ValueError(
+            "geometry.horizons_tol_deg must lie in (0, 1) deg: it is a "
+            "two-independent-ephemerides agreement test, not a sanity check"
+        )
+    if not 0 < int(g2["seam_sample"]):
+        raise ValueError("geometry.seam_sample must be positive")
+    if not 0 < float(g2["seam_lat_limit"]) <= cfg.grid["analysis_lat_limit"]:
+        raise ValueError(
+            "geometry.seam_lat_limit must be positive and within "
+            "grid.analysis_lat_limit"
+        )

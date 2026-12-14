@@ -17,8 +17,8 @@ import sys
 from pathlib import Path
 from typing import Any, Iterable
 
-from .config import (INGEST_SECTIONS, config_hash, load_config, repo_root,
-                     section_hash)
+from .config import (GEOMETRY_SECTIONS, INGEST_SECTIONS, config_hash, load_config,
+                     repo_root, section_hash)
 
 __all__ = ["file_sha256", "git_state", "build_manifest", "write_manifest", "read_manifest"]
 
@@ -75,6 +75,7 @@ def build_manifest(
         # config.section_hash.
         "section_hashes": {
             "ingest": section_hash(cfg.raw, INGEST_SECTIONS),
+            "geometry": section_hash(cfg.raw, GEOMETRY_SECTIONS),
         },
         "config_version": cfg.config_version,
         "preregistered": {
