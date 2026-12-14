@@ -1,0 +1,173 @@
+"""The cube store: Zarr for working, HDF5 for release.
+
+Working format is Zarr v3 through xarray, chunked ONE FRAME PER CHUNK.  That is
+what makes W1's download -> reduce -> write loop safely parallel across the 40
+workers the shared-machine budget allows: concurrent writes to independent
+chunks are safe in Zarr and are not in HDF5.
+
+Release format is HDF5, exported at W7.  :func:`to_hdf5` / :func:`from_hdf5`
+are proven bitwise here in W0 rather than discovered to be a problem at W7.
+
+Format registry for the whole project:
+  cubes    -> Zarr (working) + HDF5 (release)
+  tables   -> Parquet
+  lineage  -> Parquet node table + Parquet edge list, NEVER a pickled graph
+              (W7 releases under a DOI; the lineage must be language-neutral)
+  manifests-> JSON
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+from pathlib import Path
+from typing import Any, Sequence
+
+import numpy as np
+import xarray as xr
+
+from .. import grid
+from ..config import config_hash, load_config
+
+__all__ = ["create_cube", "open_cube", "write_frame", "to_hdf5", "from_hdf5", "cube_attrs"]
+
+_VAR = "euv304"
+_VALID = "valid"
+
+
+def cube_attrs(**extra: Any) -> dict[str, Any]:
+    cfg = load_config()
+    from ..provenance import git_state
+    return {
+        "project": cfg.project,
+        "grid_version": grid.GRID_VERSION,
+        "config_hash": config_hash(cfg.raw),
+        "created_utc": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+        "source_archive": cfg.archive["fits_root"],
+        "git_commit": git_state()["commit"] or "",
+        "wcs_note": (
+            "Coordinates are hard-coded from stereo_butterflai.grid; the source "
+            "FITS WCS is wrong on both axes (defect D1) and is never used."
+        ),
+        **extra,
+    }
+
+
+def _coords(times: Sequence[Any]) -> dict[str, Any]:
+    return {
+        "time": np.asarray(times, dtype="datetime64[ns]"),
+        "lat": grid.working_lat(),
+        "lon": grid.working_lon(),
+    }
+
+
+def create_cube(path: str | Path, times: Sequence[Any], *, overwrite: bool = False) -> Path:
+    """Create an empty cube sized for ``times``, ready for :func:`write_frame`.
+
+    Frames are written later and independently, which is the whole point of the
+    one-chunk-per-frame layout.
+    """
+    cfg = load_config()
+    path = Path(path)
+    nt = len(times)
+    shape = (nt, grid.WORKING_NLAT, grid.WORKING_NLON)
+
+    ds = xr.Dataset(
+        {
+            _VAR: (("time", "lat", "lon"), np.full(shape, np.nan, dtype="float32")),
+            _VALID: (("time", "lat", "lon"), np.zeros(shape, dtype=bool)),
+        },
+        coords=_coords(times),
+        attrs=cube_attrs(),
+    )
+    ds[_VAR].attrs.update(units="DN/s (relative, cross-instrument; not radiometric)",
+                          long_name="304 Angstrom synchronic intensity")
+    ds[_VALID].attrs.update(long_name="per-pixel coverage mask (False = no coverage)")
+
+    chunks = tuple(cfg.storage["chunk"])
+    enc = {
+        _VAR: {"chunks": chunks},
+        _VALID: {"chunks": chunks},
+    }
+    # consolidated=False: consolidated metadata is not part of the Zarr v3
+    # spec and warns.  The release format is HDF5 anyway; see to_hdf5.
+    ds.to_zarr(path, mode="w" if overwrite else "w-", encoding=enc, consolidated=False)
+    return path
+
+
+def open_cube(path: str | Path, **kw: Any) -> xr.Dataset:
+    """Open a cube lazily."""
+    return xr.open_zarr(path, consolidated=False, **kw)
+
+
+def write_frame(path: str | Path, index: int, data: np.ndarray,
+                valid: np.ndarray | None = None) -> None:
+    """Write one frame into an existing cube, in place.
+
+    Safe to call concurrently from different processes for different ``index``
+    values: each touches its own chunk.
+    """
+    if data.shape != (grid.WORKING_NLAT, grid.WORKING_NLON):
+        raise ValueError(
+            f"frame shape {data.shape} is not "
+            f"({grid.WORKING_NLAT}, {grid.WORKING_NLON})"
+        )
+    if valid is None:
+        valid = ~np.isnan(data)
+
+    import zarr
+    root = zarr.open_group(str(path), mode="r+")
+    root[_VAR][index] = data.astype("float32")
+    root[_VALID][index] = valid.astype(bool)
+
+
+def to_hdf5(src: str | Path | xr.Dataset, dest: str | Path) -> Path:
+    """Export a cube to the HDF5 release format.
+
+    Coordinates and attributes are preserved; the data are written bitwise.
+    Round-tripping through :func:`from_hdf5` must return an identical dataset --
+    tests/test_store.py asserts exactly that.
+    """
+    import h5py
+
+    ds = open_cube(src) if not isinstance(src, xr.Dataset) else src
+    dest = Path(dest)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+
+    with h5py.File(dest, "w") as f:
+        for k, v in ds.attrs.items():
+            f.attrs[k] = v
+        f.create_dataset("time", data=ds["time"].values.astype("int64"))
+        f["time"].attrs["units"] = "nanoseconds since 1970-01-01T00:00:00Z"
+        f.create_dataset("lat", data=ds["lat"].values)
+        f.create_dataset("lon", data=ds["lon"].values)
+        for name in (_VAR, _VALID):
+            d = f.create_dataset(
+                name, data=ds[name].values,
+                chunks=tuple(load_config().storage["chunk"]),
+                compression="gzip", compression_opts=4,
+            )
+            for k, v in ds[name].attrs.items():
+                d.attrs[k] = v
+    return dest
+
+
+def from_hdf5(path: str | Path) -> xr.Dataset:
+    """Read back a cube written by :func:`to_hdf5`."""
+    import h5py
+
+    with h5py.File(path, "r") as f:
+        ds = xr.Dataset(
+            {
+                _VAR: (("time", "lat", "lon"), f[_VAR][...]),
+                _VALID: (("time", "lat", "lon"), f[_VALID][...]),
+            },
+            coords={
+                "time": f["time"][...].astype("datetime64[ns]"),
+                "lat": f["lat"][...],
+                "lon": f["lon"][...],
+            },
+            attrs=dict(f.attrs),
+        )
+        for name in (_VAR, _VALID):
+            ds[name].attrs.update(dict(f[name].attrs))
+    return ds

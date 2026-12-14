@@ -1,0 +1,118 @@
+# stereo-butterflai -- project configuration.
+#
+# This file is hashed into every product manifest (see stereo_butterflai/provenance.py).
+# Changing anything under `preregistered` changes the hash, which is the point:
+# it makes the pre-registration checkable after the fact.
+#
+# Normative companion: docs/conventions.md.  Known defects: docs/known_dirt.md.
+
+project: stereo-butterflai
+config_version: 1
+
+# ---------------------------------------------------------------- eras
+# Longitude-gap fractions measured on one frame per month; see
+# research_notes/.../own_data_measurements.md section 2 and 12.
+era:
+  science:                      # the only window with complete 360 deg coverage
+    start: 2011-02-01
+    end:   2014-09-30
+    longitude_gap: 0.00
+    requires_mask: false
+  ramp_in:
+    start: 2010-08-15
+    end:   2011-01-31
+    longitude_gap: 0.08         # 8% -> 0% as A and B separate
+    requires_mask: true
+  two_observer:
+    start: 2015-07-15
+    end:   2016-01-04
+    longitude_gap: 0.05
+    requires_mask: true
+  harvest:                      # what W1 mirrors
+    start: 2010-08-01
+    end:   2016-01-31
+
+# ---------------------------------------------------------------- archive
+archive:
+  fits_root:    "https://solar.jhuapl.edu/secchi/jpl/euvisdo_maps_carrington/304fits/"
+  fits_pattern: "{yyyymmdd}_{hhmmss}_{wave:03d}.fts"
+  png_root:     "https://solar.jhuapl.edu/secchi/EUV_synchronic/euvi_aia/"
+  wavelength:   304
+  cadence_hours: 12
+  reprocessing_date: 2016-01-26   # header DATE on pre-2016 files; defect D3
+
+# ---------------------------------------------------------------- grid
+# The FITS WCS is WRONG ON BOTH AXES (defect D1).  These values are hard-coded
+# from the empirical cross-correlation against the PNG for the same timestamp
+# (corr 0.843 linear-latitude vs 0.12 sin-latitude).  Never read the header WCS.
+grid:
+  trust_header_wcs: false
+  native:
+    nlon: 3601
+    nlat: 1801
+    dlon: 0.1
+    dlat: 0.1
+    lat_zero_row: 900           # lat = (row - 900) * 0.1
+    lon_zero_col: 0             # lon = col * 0.1   (NOT what CRPIX1=1801 implies)
+    drop_last_lon_col: true     # col 3600 duplicates col 0 (same meridian)
+    drop_last_lat_row: true     # row 1800 is the +90 deg pole point
+  working:
+    nlon: 900
+    nlat: 450
+    dlon: 0.4
+    dlat: 0.4
+    block: 4                    # 4x4 block mean of the native array
+  analysis_lat_limit: 60.0      # all science statistics are |lat| < this
+
+# ---------------------------------------------------------------- storage
+storage:
+  working_format: zarr          # zarr v3, one chunk per frame
+  release_format: hdf5          # exported at W7
+  table_format:   parquet
+  chunk: [1, 450, 900]          # (time, lat, lon)
+  compressor:
+    cname:  zstd
+    clevel: 5
+    shuffle: shuffle
+
+# ---------------------------------------------------------------- paths
+# Repo-relative, which places them on /d0.  /home has <10 GB free -- never
+# write data there.  Override the root with $STEREO_BFLY_DATA.
+paths:
+  data_root: data
+  raw_fits:  data/raw/304fits
+  cubes:     data/cubes
+  catalog:   output/catalog
+  figures:   output/figures
+
+references:
+  kmas_csv: /d0/amunozj/git_repos/sunspot-homogenization/output/groups/kmas/kmas_12_final_all_1954-2026.csv
+
+# ---------------------------------------------------------------- resources
+# SHARED MACHINE.  Never exceed 2/3 of any resource -- CPU, RAM or GPU.
+# Enforced by stereo_butterflai/resources.py; nothing calls os.cpu_count().
+resources:
+  max_workers:   40             # of 64 cores (62.5%)
+  max_memory_gb: 600            # of ~1007 GB (60%)
+  use_gpu:       false          # this project needs no GPU at all
+  nice:          10
+
+# ---------------------------------------------------------------- preregistered
+# Fixed in W0.  Cited in every W8/W10 table.  Changing this changes config_hash.
+preregistered:
+  # Multiples of the PER-FRAME quiet-Sun median.  Never an absolute DN/s value:
+  # the quiet-Sun median drifts 373 -> 215 DN/s across the series (defect D4/H2).
+  threshold_ladder: [1.6, 1.9, 2.2]
+  min_area_deg2:    [4, 15]
+
+  # Rotation laws.  Used ONLY for prediction inside the tracker (W5), NEVER
+  # fitted to the data the longitude statistic is then computed on -- that is
+  # the 2003 error the outline names.  Report sensitivity across all of them.
+  #
+  # Coefficients are NOT transcribed here.  They are taken from sunpy's own
+  # `sunpy.sun.models.differential_rotation`, by model name, so there is no
+  # transcription to get wrong; tests/test_rotation.py pins the resulting
+  # deg/day values.  Citations in docs/conventions.md.
+  rotation_laws: [howard, snodgrass, allen, rigid]
+  reference_rotation: howard    # Howard et al. (1990), small magnetic features
+  rotation_frame: sidereal

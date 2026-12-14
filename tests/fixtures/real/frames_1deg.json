@@ -1,0 +1,68 @@
+{
+  "block": 10,
+  "shape": [
+    3,
+    180,
+    360
+  ],
+  "retrieved_utc": "2026-12-14T17:47:34+00:00",
+  "frames": [
+    {
+      "name": "20120601_000615_304.fts",
+      "url": "https://solar.jhuapl.edu/secchi/jpl/euvisdo_maps_carrington/304fits/20120601_000615_304.fts",
+      "t_obs": "2012-06-01T00:06:15+00:00",
+      "wavelength": 304,
+      "source_bytes": 25945920,
+      "source_sha256": "210367b072bb172485f01a3a220ad0d26c56ca577a0c23cee314a7f92a48ae84",
+      "native_shape": [
+        1801,
+        3601
+      ],
+      "native_nan_frac": 9.606190889352872e-05,
+      "native_quiet_sun": 388.98907470703125,
+      "native_lon_gap_frac": 0.0,
+      "wcs_is_known_bad": true,
+      "header_DATE": "2016-01-26",
+      "header_has_DATE_OBS": false,
+      "header_has_BUNIT": false
+    },
+    {
+      "name": "20120601_120615_304.fts",
+      "url": "https://solar.jhuapl.edu/secchi/jpl/euvisdo_maps_carrington/304fits/20120601_120615_304.fts",
+      "t_obs": "2012-06-01T12:06:15+00:00",
+      "wavelength": 304,
+      "source_bytes": 25945920,
+      "source_sha256": "84e5ccf7b4707580b4e124f88c2c71bc4b3f6266589eeec2dc6820b606a7c4d3",
+      "native_shape": [
+        1801,
+        3601
+      ],
+      "native_nan_frac": 9.760383359486946e-05,
+      "native_quiet_sun": 388.822021484375,
+      "native_lon_gap_frac": 0.0,
+      "wcs_is_known_bad": true,
+      "header_DATE": "2016-01-26",
+      "header_has_DATE_OBS": false,
+      "header_has_BUNIT": false
+    },
+    {
+      "name": "20120602_000615_304.fts",
+      "url": "https://solar.jhuapl.edu/secchi/jpl/euvisdo_maps_carrington/304fits/20120602_000615_304.fts",
+      "t_obs": "2012-06-02T00:06:15+00:00",
+      "wavelength": 304,
+      "source_bytes": 25945920,
+      "source_sha256": "0a83a9a6af69d6dc1d775691577cdcbd9a67e791cfd21f3fa5c4343dd46b549d",
+      "native_shape": [
+        1801,
+        3601
+      ],
+      "native_nan_frac": 9.590771642339464e-05,
+      "native_quiet_sun": 389.76318359375,
+      "native_lon_gap_frac": 0.0,
+      "wcs_is_known_bad": true,
+      "header_DATE": "2016-01-26",
+      "header_has_DATE_OBS": false,
+      "header_has_BUNIT": false
+    }
+  ]
+}
