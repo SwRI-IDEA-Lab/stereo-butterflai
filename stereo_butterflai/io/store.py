@@ -28,10 +28,12 @@ import xarray as xr
 from .. import grid
 from ..config import config_hash, load_config
 
-__all__ = ["create_cube", "open_cube", "write_frame", "to_hdf5", "from_hdf5", "cube_attrs"]
+__all__ = ["create_cube", "open_cube", "write_frame", "to_hdf5", "from_hdf5",
+           "cube_attrs"]
 
 _VAR = "euv304"
 _VALID = "valid"
+_COVER = "coverage"
 
 
 def cube_attrs(**extra: Any) -> dict[str, Any]:
@@ -75,6 +77,7 @@ def create_cube(path: str | Path, times: Sequence[Any], *, overwrite: bool = Fal
         {
             _VAR: (("time", "lat", "lon"), np.full(shape, np.nan, dtype="float32")),
             _VALID: (("time", "lat", "lon"), np.zeros(shape, dtype=bool)),
+            _COVER: (("time", "lat", "lon"), np.zeros(shape, dtype="uint8")),
         },
         coords=_coords(times),
         attrs=cube_attrs(),
@@ -82,11 +85,20 @@ def create_cube(path: str | Path, times: Sequence[Any], *, overwrite: bool = Fal
     ds[_VAR].attrs.update(units="DN/s (relative, cross-instrument; not radiometric)",
                           long_name="304 Angstrom synchronic intensity")
     ds[_VALID].attrs.update(long_name="per-pixel coverage mask (False = no coverage)")
+    ds[_COVER].attrs.update(
+        long_name="native pixels contributing to this working cell",
+        valid_range=[0, grid.BLOCK ** 2],
+        note=("The 4x4 block mean is NaN-aware, so a cell on a coverage edge is "
+              "the mean of however many native pixels were observed.  This "
+              "records how many, which is what weights a partially covered "
+              "cell in W3.  coverage == 0 is exactly where euv304 is NaN."),
+    )
 
     chunks = tuple(cfg.storage["chunk"])
     enc = {
         _VAR: {"chunks": chunks},
         _VALID: {"chunks": chunks},
+        _COVER: {"chunks": chunks},
     }
     # consolidated=False: consolidated metadata is not part of the Zarr v3
     # spec and warns.  The release format is HDF5 anyway; see to_hdf5.
@@ -100,11 +112,18 @@ def open_cube(path: str | Path, **kw: Any) -> xr.Dataset:
 
 
 def write_frame(path: str | Path, index: int, data: np.ndarray,
-                valid: np.ndarray | None = None) -> None:
+                valid: np.ndarray | None = None,
+                coverage: np.ndarray | None = None) -> None:
     """Write one frame into an existing cube, in place.
 
     Safe to call concurrently from different processes for different ``index``
-    values: each touches its own chunk.
+    values: each touches its own chunk.  That is the whole reason the cube is
+    chunked one frame at a time, and it is what makes W1's ingest parallel.
+
+    ``coverage`` is :func:`stereo_butterflai.reduce.coverage_count` for this
+    frame.  Omitted, it degrades to ``BLOCK**2`` wherever the frame is finite
+    and 0 elsewhere -- correct for a fully covered frame and wrong at a seam,
+    so W1 always passes it.
     """
     if data.shape != (grid.WORKING_NLAT, grid.WORKING_NLON):
         raise ValueError(
@@ -113,11 +132,16 @@ def write_frame(path: str | Path, index: int, data: np.ndarray,
         )
     if valid is None:
         valid = ~np.isnan(data)
+    if coverage is None:
+        coverage = np.where(valid, grid.BLOCK ** 2, 0).astype("uint8")
+    if coverage.shape != data.shape:
+        raise ValueError(f"coverage shape {coverage.shape} != data shape {data.shape}")
 
     import zarr
     root = zarr.open_group(str(path), mode="r+")
     root[_VAR][index] = data.astype("float32")
     root[_VALID][index] = valid.astype(bool)
+    root[_COVER][index] = coverage.astype("uint8")
 
 
 def to_hdf5(src: str | Path | xr.Dataset, dest: str | Path) -> Path:
@@ -140,7 +164,7 @@ def to_hdf5(src: str | Path | xr.Dataset, dest: str | Path) -> Path:
         f["time"].attrs["units"] = "nanoseconds since 1970-01-01T00:00:00Z"
         f.create_dataset("lat", data=ds["lat"].values)
         f.create_dataset("lon", data=ds["lon"].values)
-        for name in (_VAR, _VALID):
+        for name in (_VAR, _VALID, _COVER):
             d = f.create_dataset(
                 name, data=ds[name].values,
                 chunks=tuple(load_config().storage["chunk"]),
@@ -160,6 +184,7 @@ def from_hdf5(path: str | Path) -> xr.Dataset:
             {
                 _VAR: (("time", "lat", "lon"), f[_VAR][...]),
                 _VALID: (("time", "lat", "lon"), f[_VALID][...]),
+                _COVER: (("time", "lat", "lon"), f[_COVER][...]),
             },
             coords={
                 "time": f["time"][...].astype("datetime64[ns]"),
@@ -168,6 +193,6 @@ def from_hdf5(path: str | Path) -> xr.Dataset:
             },
             attrs=dict(f.attrs),
         )
-        for name in (_VAR, _VALID):
+        for name in (_VAR, _VALID, _COVER):
             ds[name].attrs.update(dict(f[name].attrs))
     return ds

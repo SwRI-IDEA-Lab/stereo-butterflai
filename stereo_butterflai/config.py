@@ -14,11 +14,12 @@ import json
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
 import yaml
 
-__all__ = ["Config", "load_config", "config_hash", "repo_root", "CONFIG_PATH"]
+__all__ = ["Config", "load_config", "config_hash", "section_hash", "repo_root",
+           "CONFIG_PATH", "INGEST_SECTIONS"]
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CONFIG_PATH = REPO_ROOT / "config" / "project.yaml"
@@ -48,6 +49,10 @@ class Resources:
 class Preregistered:
     threshold_ladder: tuple[float, ...]
     min_area_deg2: tuple[float, ...]
+    #: Pixels below this (DN/s) are a missing observer written as near-zero
+    #: noise, not data -- defect D15.  See config/project.yaml for why it is
+    #: a structural separator and not a tuned cut.
+    low_signal_floor: float
     rotation_laws: tuple[str, ...]
     reference_rotation: str
     rotation_frame: str
@@ -59,6 +64,7 @@ class Config:
     config_version: int
     era: dict[str, Era]
     archive: dict[str, Any]
+    harvest: dict[str, Any]
     grid: dict[str, Any]
     storage: dict[str, Any]
     paths: dict[str, Path]
@@ -91,8 +97,43 @@ def _canonical(obj: Any) -> Any:
 
 
 def config_hash(raw: dict[str, Any]) -> str:
-    """Stable SHA-256 over the config, insensitive to key order and formatting."""
+    """Stable SHA-256 over the WHOLE config, insensitive to key order.
+
+    This is the provenance record, and it is stamped into every manifest.  It
+    is deliberately NOT what a resumable stage keys its ledger on -- see
+    :func:`section_hash`.
+    """
     blob = json.dumps(_canonical(raw), separators=(",", ":"), sort_keys=True)
+    return hashlib.sha256(blob.encode()).hexdigest()
+
+
+#: Config sections the FITS -> cube ingest actually depends on.
+INGEST_SECTIONS = ("archive", "grid", "preregistered")
+
+def section_hash(raw: dict[str, Any], sections: Sequence[str]) -> str:
+    """SHA-256 over NAMED SECTIONS of the config, same construction as above.
+
+    WHY THIS EXISTS.  :func:`config_hash` covers the whole file, and W1's
+    ingest ledger refused any row carrying a different one.  That is right in
+    spirit -- "resumption must mean *this work is already done*" -- but wrong
+    in scope: adding an unrelated block later marked all 2928
+    ingested frames stale even though nothing the ingest reads had changed.
+    At W1 scale that is 76 seconds; after W4 it is a full detection re-run and
+    after W7 a catalogue rebuild.
+
+    So each stage declares the sections it depends on and keys its ledger on
+    those, while the whole-file hash still rides in every manifest.
+    Provenance answers "what was the entire config"; the section hash answers
+    the narrower and genuinely useful question, "is this work still valid".
+
+    Raises on an unknown section name: a silent typo here would widen the
+    ledger's idea of "done" to everything, which is the failure this guards.
+    """
+    missing = [s for s in sections if s not in raw]
+    if missing:
+        raise KeyError(f"config has no section(s) {missing}; known: {sorted(raw)}")
+    sub = {s: raw[s] for s in sections}
+    blob = json.dumps(_canonical(sub), separators=(",", ":"), sort_keys=True)
     return hashlib.sha256(blob.encode()).hexdigest()
 
 
@@ -113,6 +154,7 @@ def load_config(path: str | Path | None = None, *, reload: bool = False) -> Conf
         config_version=raw["config_version"],
         era=eras,
         archive=raw["archive"],
+        harvest=raw["harvest"],
         grid=raw["grid"],
         storage=raw["storage"],
         paths={k: Path(v) for k, v in raw["paths"].items()},
@@ -121,6 +163,7 @@ def load_config(path: str | Path | None = None, *, reload: bool = False) -> Conf
         preregistered=Preregistered(
             threshold_ladder=tuple(pre["threshold_ladder"]),
             min_area_deg2=tuple(pre["min_area_deg2"]),
+            low_signal_floor=float(pre["low_signal_floor"]),
             rotation_laws=tuple(pre["rotation_laws"]),
             reference_rotation=pre["reference_rotation"],
             rotation_frame=pre["rotation_frame"],
@@ -151,8 +194,30 @@ def _validate(cfg: Config) -> None:
             f"resources.max_workers={r.max_workers} breaches the shared-machine "
             "cap of 2/3 of the cores"
         )
+    h = cfg.harvest
+    if not 0 < h["connections"] <= 8:
+        raise ValueError(
+            f"harvest.connections={h['connections']} is outside 1..8; "
+            "solar.jhuapl.edu is a public host with no stated rate policy"
+        )
+    if h["expected_bytes"] != 2880 + -(-(3601 * 1801 * 4) // 2880) * 2880:
+        raise ValueError(
+            "harvest.expected_bytes does not match one 2880-byte header block "
+            "plus a padded 3601 x 1801 float32 image"
+        )
     p = cfg.preregistered
     if p.reference_rotation not in p.rotation_laws:
         raise ValueError("preregistered.reference_rotation is not in rotation_laws")
     if len(p.rotation_laws) < 3:
         raise ValueError("at least 3 rotation laws are required for the W5 sensitivity report")
+    # D15: the floor must sit well below any real quiet Sun (~215-430 DN/s over
+    # the series) and above the near-zero noise a missing observer is written
+    # as.  The measured separation is 21.6 DN/s (lowest healthy pixel) against
+    # -210 DN/s (lowest affected pixel), so anything in 0 < floor < 20 is the
+    # same classifier; a value outside that is a mistake, not a choice.
+    if not 0.0 < p.low_signal_floor < 20.0:
+        raise ValueError(
+            "preregistered.low_signal_floor must lie in (0, 20) DN/s; "
+            f"got {p.low_signal_floor}"
+        )
+

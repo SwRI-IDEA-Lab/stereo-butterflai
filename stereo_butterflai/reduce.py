@@ -27,7 +27,7 @@ import numpy as np
 
 from . import grid
 
-__all__ = ["trim_native", "block_mean", "to_working"]
+__all__ = ["trim_native", "block_mean", "to_working", "coverage_count"]
 
 
 def trim_native(arr: np.ndarray) -> np.ndarray:
@@ -56,6 +56,27 @@ def block_mean(arr: np.ndarray, block: int = grid.BLOCK) -> np.ndarray:
         warnings.simplefilter("ignore", RuntimeWarning)
         out = np.nanmean(shaped, axis=(-3, -1))
     return out
+
+
+def coverage_count(arr: np.ndarray, block: int = grid.BLOCK) -> np.ndarray:
+    """How many of the ``block x block`` native pixels in each cell were finite.
+
+    Returns ``uint8`` in ``0..block**2`` on the working grid, from the same
+    trim-then-bin path as :func:`to_working`, so a cell is 0 exactly when
+    :func:`to_working` gives NaN there.
+
+    This is why it exists.  :func:`block_mean` is NaN-aware, so a working cell
+    sitting on a coverage edge is the mean of however many native pixels were
+    actually observed -- which is right, but it throws away *how many*.  At a
+    seam or at the ramp-in era's longitude gap that number is the difference
+    between a cell worth full weight and a cell worth a sixteenth of it, and
+    W3's efficiency field needs it.  Recovering it later would mean re-reading
+    76 GB of native FITS, so it is computed once, here, and stored.
+    """
+    finite = np.isfinite(trim_native(arr)).astype(np.uint8)
+    *lead, ny, nx = finite.shape
+    shaped = finite.reshape(*lead, ny // block, block, nx // block, block)
+    return shaped.sum(axis=(-3, -1), dtype=np.uint16).astype(np.uint8)
 
 
 def to_working(arr: np.ndarray, block: int = grid.BLOCK) -> np.ndarray:

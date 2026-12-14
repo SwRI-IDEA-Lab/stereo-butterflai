@@ -15,7 +15,10 @@ config_version: 1
 era:
   science:                      # the only window with complete 360 deg coverage
     start: 2011-02-01
-    end:   2014-09-30
+    # 2014-08-18, not 2014-09-30: the FITS archive has NO files between
+    # 2014-08-18 and 2015-11-03, although the PNG product runs continuously
+    # through that span.  Measured from the archive listing in W1; defect D13.
+    end:   2014-08-18
     longitude_gap: 0.00
     requires_mask: false
   ramp_in:
@@ -40,6 +43,22 @@ archive:
   wavelength:   304
   cadence_hours: 12
   reprocessing_date: 2016-01-26   # header DATE on pre-2016 files; defect D3
+
+# ---------------------------------------------------------------- harvest
+# Mirror politeness and integrity policy (W1).  solar.jhuapl.edu is a public
+# NASA/APL host with no stated rate policy: 4 connections, retry with backoff,
+# resume via HTTP Range (the server sends Accept-Ranges: bytes).
+#
+# expected_bytes is exact, not nominal: one 2880-byte header block plus
+# 3601 x 1801 float32 padded to a 2880 multiple = 25945920.  Every file in the
+# archive listing matches it, so it is a free integrity check on every download.
+harvest:
+  connections:     4
+  retries:         3
+  backoff_seconds: [5, 15, 45]
+  expected_bytes:  25945920
+  user_agent:      "stereo-butterflai/0.1"
+  timeout_seconds: 120
 
 # ---------------------------------------------------------------- grid
 # The FITS WCS is WRONG ON BOTH AXES (defect D1).  These values are hard-coded
@@ -84,6 +103,7 @@ paths:
   cubes:     data/cubes
   catalog:   output/catalog
   figures:   output/figures
+  logs:      output/logs
 
 references:
   kmas_csv: /d0/amunozj/git_repos/sunspot-homogenization/output/groups/kmas/kmas_12_final_all_1954-2026.csv
@@ -104,6 +124,15 @@ preregistered:
   # the quiet-Sun median drifts 373 -> 215 DN/s across the series (defect D4/H2).
   threshold_ladder: [1.6, 1.9, 2.2]
   min_area_deg2:    [4, 15]
+
+  # Below this, in DN/s, a pixel is NOT DATA -- it is a missing observer that
+  # the compositor wrote as near-zero noise instead of NaN (defect D15).  It is
+  # not a tuned cut: over all 2928 harvested frames the 2921 healthy ones have
+  # a minimum band value of 21.6 DN/s and NOT ONE pixel below it, while the 7
+  # affected frames run down to -210 DN/s.  Any value between about 1 and 20
+  # separates them identically.  Quiet-Sun, p99 and longitude-gap statistics
+  # all exclude pixels below this floor.
+  low_signal_floor: 10.0
 
   # Rotation laws.  Used ONLY for prediction inside the tracker (W5), NEVER
   # fitted to the data the longitude statistic is then computed on -- that is

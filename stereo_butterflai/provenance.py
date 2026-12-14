@@ -17,7 +17,8 @@ import sys
 from pathlib import Path
 from typing import Any, Iterable
 
-from .config import load_config, config_hash, repo_root
+from .config import (INGEST_SECTIONS, config_hash, load_config, repo_root,
+                     section_hash)
 
 __all__ = ["file_sha256", "git_state", "build_manifest", "write_manifest", "read_manifest"]
 
@@ -66,6 +67,15 @@ def build_manifest(
         "step": step,
         "created_utc": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
         "config_hash": config_hash(cfg.raw),
+        # Both hashes, deliberately.  The whole-file hash is the provenance
+        # record -- "what was the entire config".  The section hashes answer
+        # the narrower question a resumable stage actually needs -- "is this
+        # work still valid" -- so an unrelated config edit in a later
+        # workstream cannot declare a finished product stale.  See
+        # config.section_hash.
+        "section_hashes": {
+            "ingest": section_hash(cfg.raw, INGEST_SECTIONS),
+        },
         "config_version": cfg.config_version,
         "preregistered": {
             "threshold_ladder": list(cfg.preregistered.threshold_ladder),

@@ -59,6 +59,88 @@ def wcs_is_known_bad(header: dict[str, Any]) -> bool:
     )
 
 
+def _band(arr: np.ndarray, lat_limit: float) -> np.ndarray:
+    """The ``|lat| <= lat_limit`` row mask, on whichever grid ``arr`` is on."""
+    lat = (grid.working_lat() if arr.shape[-2] == grid.WORKING_NLAT
+           else grid.native_lat())
+    return np.abs(lat) <= lat_limit
+
+
+def low_signal_floor(floor: float | None = None) -> float:
+    """The configured no-data floor in DN/s (defect D15)."""
+    if floor is not None:
+        return float(floor)
+    from ..config import load_config
+    return float(load_config().preregistered.low_signal_floor)
+
+
+def _mask_low(arr: np.ndarray, floor: float | None = None) -> np.ndarray:
+    """Return ``arr`` with sub-floor pixels replaced by NaN.
+
+    D15: a missing observer does not always arrive as NaN.  In two of the 2928
+    harvested frames the compositor wrote the absent wedge as near-zero noise,
+    running down to -8 DN/s, which every NaN-based guard reads as perfectly
+    good data and which drags the quiet-Sun median down by up to 25%.  Every
+    statistic that answers "what does this frame show" goes through here, so
+    "no data" means NaN *or* below the floor, in one place.
+    """
+    f = low_signal_floor(floor)
+    with np.errstate(invalid="ignore"):
+        return np.where(arr < f, np.nan, arr)
+
+
+def low_signal_fraction(arr: np.ndarray, lat_limit: float = 60.0,
+                        floor: float | None = None) -> float:
+    """Fraction of the ``|lat| <= lat_limit`` band that is finite but sub-floor.
+
+    Zero on 2921 of the 2928 harvested frames; see ``low_signal_wedge_deg``
+    for the two that matter.  Recorded as a covariate, never used as a cut.
+    """
+    f = low_signal_floor(floor)
+    band = arr[..., _band(arr, lat_limit), :]
+    with np.errstate(invalid="ignore"):
+        low = np.isfinite(band) & (band < f)
+    return float(low.mean())
+
+
+def low_signal_wedge_deg(arr: np.ndarray, lat_limit: float = 60.0,
+                         floor: float | None = None,
+                         column_frac: float = 0.5) -> float:
+    """Widest contiguous run of longitude, in degrees, that carries no signal.
+
+    A column counts as dead when more than ``column_frac`` of its in-band
+    pixels are FINITE AND sub-floor.  NaN is deliberately excluded: an honest
+    NaN gap is what :func:`longitude_gap_fraction` already measures, and this
+    function exists to find the dishonest kind, where a missing observer was
+    written as near-zero noise.  Counting NaN here would make every ramp-in
+    and two-observer frame -- which have a real far-side hole -- indistinguishable
+    from the two frames that carry D15.  The run is measured **with wrap**
+    (D12: the seam is not an edge), by scanning the doubled column mask.
+
+    Measured over the whole harvest this separates two populations with
+    nothing in between: two frames at 124.8 deg and 102.8 deg, and every other
+    frame at 0.0 deg.  So the number this returns is a description, not a
+    tuned score.
+    """
+    f = low_signal_floor(floor)
+    band = arr[..., _band(arr, lat_limit), :]
+    with np.errstate(invalid="ignore"):
+        dead_px = np.isfinite(band) & (band < f)
+    dead = dead_px.mean(axis=-2) > column_frac
+    n = dead.size
+    if not dead.any():
+        return 0.0
+    if dead.all():
+        return float(n * grid.WORKING_D if arr.shape[-2] == grid.WORKING_NLAT
+                     else n * grid.NATIVE_D)
+    step = grid.WORKING_D if arr.shape[-2] == grid.WORKING_NLAT else grid.NATIVE_D
+    best = cur = 0
+    for v in np.concatenate([dead, dead]):      # doubled: the seam can wrap
+        cur = cur + 1 if v else 0
+        best = max(best, cur)
+    return float(min(best, n) * step)
+
+
 def quiet_sun_level(arr: np.ndarray, lat_limit: float | None = None) -> float:
     """Per-frame quiet-Sun median -- the ONLY admissible threshold reference.
 
@@ -74,10 +156,8 @@ def quiet_sun_level(arr: np.ndarray, lat_limit: float | None = None) -> float:
         from ..config import load_config
         lat_limit = load_config().grid["analysis_lat_limit"]
 
-    lat = (grid.working_lat() if arr.shape[-2] == grid.WORKING_NLAT
-           else grid.native_lat())
-    band = np.abs(lat) <= lat_limit
-    return float(np.nanmedian(arr[..., band, :]))
+    band = _band(arr, lat_limit)
+    return float(np.nanmedian(_mask_low(arr[..., band, :])))
 
 
 def nan_fraction(arr: np.ndarray) -> float:
@@ -92,7 +172,5 @@ def longitude_gap_fraction(arr: np.ndarray, lat_limit: float = 45.0) -> float:
     2011-02 -> 2014-09, growing monotonically after STEREO-B is lost to ~48% by
     2023-24 as STEREO-A drifts back toward Earth.
     """
-    lat = (grid.working_lat() if arr.shape[-2] == grid.WORKING_NLAT
-           else grid.native_lat())
-    band = np.abs(lat) <= lat_limit
-    return float(np.all(np.isnan(arr[..., band, :]), axis=-2).mean())
+    band = _band(arr, lat_limit)
+    return float(np.all(np.isnan(_mask_low(arr[..., band, :])), axis=-2).mean())

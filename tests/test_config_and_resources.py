@@ -16,7 +16,10 @@ from stereo_butterflai.config import CONFIG_PATH, config_hash, load_config
 def test_loads_and_science_window_is_the_zero_gap_era():
     c = load_config()
     s = c.era["science"]
-    assert (s.start.isoformat(), s.end.isoformat()) == ("2011-02-01", "2014-09-30")
+    # The end is 2014-08-18, not the 2014-09-30 W0 carried from the PNG-era
+    # coverage measurement: the FITS archive has NO files between 2014-08-18
+    # and 2015-11-03.  Measured from the archive listing in W1 (defect D13).
+    assert (s.start.isoformat(), s.end.isoformat()) == ("2011-02-01", "2014-08-18")
     assert s.longitude_gap == 0.0 and not s.requires_mask
     # Every other era needs a coverage mask.
     for name in ("ramp_in", "two_observer"):

@@ -57,6 +57,11 @@ def is_off_hour(t: dt.datetime, tolerance_min: int = 30) -> bool:
 
 
 #: Fixed QC vocabulary.  W1 populates these; it does not invent new ones.
+#:
+#: ONE flag was added in W1 -- ``byte_count_mismatch`` -- and the addition is
+#: deliberate and documented rather than casual: a truncated or partially
+#: served download is the one failure none of the original six can express,
+#: and it is the failure a 76 GB mirror over a public host actually risks.
 QC_FLAGS = (
     "duplicate_timestamp",   # another frame carries the same t_obs
     "off_hour",              # not near a nominal 00/12 UT slot
@@ -64,9 +69,17 @@ QC_FLAGS = (
     "conjunction_gap",       # inside the 2015-03..2015-07 STEREO-A conjunction
     "partial_coverage",      # lon_gap_frac above the era's expectation
     "shape_mismatch",        # NAXIS not 3601 x 1801
+    "byte_count_mismatch",   # local size != listed size, or != harvest.expected_bytes
+    "low_signal_wedge",      # D15: a contiguous longitude run carries no signal,
+                             #      written as near-zero noise rather than NaN
 )
 
 #: Columns of the per-frame manifest table (parquet), populated in W1.
+#:
+#: The first ten are W0's schema and keep their meaning exactly.  The rest were
+#: added in W1: the cube cross-reference, the era label, the per-frame
+#: statistics every later workstream needs without re-reading 76 GB of FITS,
+#: and the retrieval provenance.
 FRAME_MANIFEST_COLUMNS = (
     "path",            # local path, relative to paths.raw_fits
     "url",             # source URL
@@ -75,8 +88,32 @@ FRAME_MANIFEST_COLUMNS = (
     "bytes",           # int
     "sha256",          # str
     "header_date",     # str, the DATE card (reprocessing date, not obs time)
-    "nan_frac",        # float, fraction of the map that is NaN
+    "nan_frac",        # float, fraction of the NATIVE map that is NaN
     "lon_gap_frac",    # float, fraction of Carrington longitude with no data
                        #        within |lat| < grid.analysis_lat_limit
     "qc_flags",        # list[str], drawn from QC_FLAGS
+    # ---- added in W1 ----
+    "frame_index",     # int, this frame's position along the cube's time axis
+    "era",             # str: science | ramp_in | two_observer | unassigned
+    "quiet_sun",       # float, CANONICAL per-frame reference: the working-grid
+                       #        median over |lat| <= analysis_lat_limit.  Every
+                       #        threshold in this project is a multiple of this
+                       #        number and of no other (defect D4 / hazard H2).
+    "quiet_sun_native",# float, the same statistic on the native grid -- a
+                       #        cross-check only; it differs by ~0.7%
+    "p99",             # float, 99th percentile on the working grid
+    "nan_frac_working",# float, NaN fraction after the 4x4 NaN-aware block mean
+    "coverage_frac",   # float, mean of coverage/16 over the working grid
+    "remote_bytes",    # int, Content-Length as listed in the archive index
+    "last_modified",   # str, the archive's Last-Modified -- the reprocessing
+                       #      BATCH, which is not the same thing as header DATE
+    "retrieved_utc",   # str, when this copy was downloaded
+    "native_shape",    # list[int], as read; guards shape_mismatch
+    "low_signal_frac",     # float, fraction of the |lat| <= 60 band that is
+                           #        finite but below preregistered.low_signal_floor
+                           #        -- defect D15.  A covariate, never a cut.
+    "low_signal_wedge_deg",# float, widest contiguous longitude run (deg, wrap-
+                           #        aware) whose column is more than half dead.
+                           #        0.0 on 2926 of 2928 frames; 124.8 and 102.8
+                           #        on the two that carry D15.
 )
