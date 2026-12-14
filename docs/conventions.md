@@ -101,9 +101,20 @@ burned-in PNG marker, by ~1.8° — defect D9, to be resolved in W2.
 | tables | **Parquet** |
 | lineage | **Parquet** node table + Parquet edge list — never a pickled graph |
 | manifests | **JSON**, written beside every product |
+| coverage | a `uint8` cube variable, 0–16 native pixels per working cell |
 
 One chunk per frame is what makes W1's harvest safely parallel: concurrent
 writes to independent chunks are safe in Zarr and are not in HDF5.
+
+The cube carries three variables, not two. `euv304` is the reduced intensity,
+`valid` is the coverage mask, and **`coverage` counts how many of the 16 native
+pixels in each working cell were finite**. The block mean is NaN-aware, so a
+cell on a coverage edge is the mean of however many pixels were observed —
+right, but it throws away *how many*, and at a seam or in the ramp-in era's
+longitude gap that number is the difference between a cell worth full weight
+and one worth a sixteenth. Recovering it later would mean re-reading 76 GB, so
+it is computed once in W1 and stored. `coverage == 0` exactly where `euv304` is
+NaN, and a test asserts it.
 
 Lineage is never pickled because W7 releases under a DOI and the graph must be
 language-neutral.
@@ -117,8 +128,27 @@ hashed into every product manifest. Changing the block changes the hash, which
 is what makes the pre-registration checkable after the fact.
 
 - **Thresholds are always multiples of the per-frame quiet-Sun median**, never
-  absolute DN/s. The quiet-Sun median falls 373 → 215 DN/s across the series
-  (hazard H2 / defect D4). Ladder: `[1.6, 1.9, 2.2]`.
+  absolute DN/s (hazard H2 / defect D4). Ladder: `[1.6, 1.9, 2.2]`. Measured on
+  all 2446 science frames, the reference falls **401 → 346 DN/s (−13.9%)**
+  across the window, so a 1.9× threshold fixed on the first frame would sit at
+  **2.21×** the last frame's own quiet Sun.
+- **The quiet-Sun median is computed on the WORKING grid**, over
+  `|lat| ≤ analysis_lat_limit`, and that number alone is the threshold
+  reference. The same statistic on the native grid runs ~0.6% lower (measured
+  over all 2928 frames: mean ratio **1.00647**, range 1.0041–1.0208, and the
+  working grid reads high on every single frame) — immaterial scientifically,
+  fatal reproducibly if left unpinned. Detection runs on the working grid, so
+  the reference is computed there. The native value rides along in the frame
+  manifest as `quiet_sun_native`, a cross-check and never a threshold.
+- **Do not compare either column to the scoping table's DN/s values.** The
+  one-frame-per-year table in `research_notes/` (373, 375, 354, 336 …) is a
+  **whole-map** median, poles included. `pipelines/verify_w1.py` reproduces
+  every one of those numbers to ±1 DN/s on the whole map, and the same frames
+  read 1.8% to 9.4% *higher* over `|lat| ≤ 60`. The offset is not a constant —
+  it tracks how much dim polar area the frame has — so the two series are
+  different quantities, not one rescaled into the other. The scoping table's
+  "373 → 215 DN/s" statement is about the whole map and about a span running to
+  2024, not about this project's science window.
 - **Rotation laws are used for prediction inside the tracker only, never fitted
   to the data the longitude statistic is then computed on** — that is the 2003
   error, and a 2025 review states flatly that nest identification "is sensitive
@@ -158,6 +188,25 @@ and validated in `config.py`, not left to discipline:
   separate decision that starts by checking who else is on the GPUs.
 - **No unconditional GPU import** anywhere (`cuml`, `cupy`, `torch`, `jax`) —
   defect D8, inherited as a lesson from the sibling repo.
+
+### Long jobs must outlive the session that started them
+
+W1 mirrors 76 GB over a public host — about two hours — and the full chain is
+longer than one sitting. No pipeline may depend on an editor window, an SSH
+connection or an agent session staying alive.
+
+`stereo_butterflai.harvest.runner` supplies the machinery: `--detach` (a new
+session, so the job is reparented to init), `--status` (readable from any later
+shell), an exclusive `flock` so two runs cannot race, a JSON state file written
+atomically, and SIGTERM handling that finishes the item in flight and flushes.
+`systemd --user` is deliberately **not** used — `Linger=no` on this machine, so
+such units die at logout, which is the opposite of what is wanted.
+
+**The guarantee is restartability, not detachment.** Every stage is idempotent
+and resumes from durable on-disk state: a mirrored file counts as done only at
+exactly `harvest.expected_bytes`, and an ingested frame counts as done only
+once its row is in the fsync'd ledger. A hard kill costs the item in flight and
+nothing else.
 
 ### Disk
 

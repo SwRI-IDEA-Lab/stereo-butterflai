@@ -21,6 +21,33 @@ Normative conventions: [conventions.md](conventions.md). Scientific context:
 | **D10** | **pip caches to `/home/<user>/.cache/pip`** (already 15 GB) on a partition with under 10 GB free. Conda's dirs already resolve to `/d0`. | `export PIP_CACHE_DIR=/d0/$USER/.cache/pip`; the env is all conda-forge so the `pip:` section is empty; `test_config_and_resources.py` asserts no data path resolves under `/home/`. |
 | **D11** | **Shared machine.** `os.cpu_count()` reports 64, and an unconstrained BLAS multiplies that inside every worker. | `resources.worker_count()` / `thread_env()` / `memory_guard()`; config rejects `max_workers` above 2/3 of the cores; grep for `cpu_count()` in the verification block; the test suite runs single-process. |
 | **D12** | **Morphology breaks the longitude seam.** `binary_erosion` treats outside-the-array as background, so an opening run on the single-period array eats the boundary columns and disconnects a seam-straddling object *before* labelling sees it. Wrap-aware labelling cannot then recover it. | Double **first**, then every neighbourhood op, then label, then undouble — documented in `grid.double_longitude`; `test_smoke_end_to_end.py` asserts the seam object is one object in every frame and occupies columns at both ends. Found by that test. |
+| **D13** | **The FITS product stops 2014-08-18; the PNG product does not.** The archive listing has no file between 2014-08-18 and 2015-11-03 (442 days), while `euvi_aia/304` PNGs run continuously through 2014-08-19 → 2014-10-04 and on. So the last ~6 weeks of the zero-longitude-gap window exist, but **not as FITS**. The scoping note's "2011-02 → 2014-09" came from the PNG coverage measurement and is 43 days optimistic for this project's actual input. | `config/project.yaml` `era.science.end` is **2014-08-18**, measured from the listing, and `test_config_and_resources.py` pins it; `tests/fixtures/archive_index_excerpt.html` carries the discontinuity and `test_harvest.py` asserts no frame falls inside it. Back-filling from the PNGs was considered and **rejected** — an 8-bit byte-scaled product spliced into the series mid-window is the kind of silent systematic this project exists to avoid. Asking JHU/APL to produce the missing FITS is one email and would recover ~1.6 rotations. |
+| **D14** | **One science frame is missing an observer's whole wedge.** `2013-03-11T12:06:15Z` is 38.5% NaN, with a single contiguous **121.6° longitude band (69.0° → 190.2°)** empty at every latitude — almost exactly one of three observers' share of the map. The frames 12 h either side are complete (0.000% gap, 0.004% NaN). It is the **only** frame in the 2446-frame science window with any longitude gap at all, so a statistic computed over "the science era" silently mixes one 61%-covered map in with 2445 complete ones. | `qc_flags` carries `partial_coverage` on it and the `coverage` cube variable records the hole cell by cell, so any area or rate can weight it correctly rather than treat NaN as zero. `pipelines/verify_w1.py` asserts that this frame — and no other science frame — has a gap, so a second such frame appearing in a future harvest fails the check instead of passing unnoticed. **Never drop it silently**: W3 and W9 should either exclude it explicitly or weight by `coverage`, and say which. This is the *honest* encoding of a missing observer; see **D15** for the same physical event written as near-zero noise, which no guard caught. |
+| **D15** | **A missing observer can arrive as near-zero noise instead of NaN, and nothing caught it.** On `2012-03-25T00:06:15Z` and `2011-10-27T00:16:15Z` a contiguous **125.2°** and **103.2°** band of longitude carries values scattered around zero (median −0.4 DN/s, running to −8), *finite in every pixel*. Both frames therefore reported a normal NaN fraction (0.012%, 0.014%), a **0.00% longitude gap**, and a 99.99% coverage fraction — while a quarter to a third of the map was not observed. The zeros dragged the quiet-Sun median down to 300.0 and 346.1 DN/s against a local trend of ~400 and ~422, so **every pre-registered threshold on those two frames was set 25–34% too low**, and the unobserved wedge — 125° of longitude, inside the science window, in a project whose headline is active longitudes — would have contributed no detections while the coverage mask declared it fine. Found only because the frames showed up as −55σ and −37σ outliers in the f02 quiet-Sun series. | `preregistered.low_signal_floor: 10.0` DN/s now defines no-data as NaN **or** sub-floor, applied in one place (`fits_map._mask_low`) that `quiet_sun_level`, `p99` and `longitude_gap_fraction` all go through, so no statistic can forget it. The floor is not tuned: across all 2928 frames the 2921 healthy ones have a minimum in-band pixel of **21.6 DN/s and not one pixel below it**, while the affected frames reach −210, so any value in (0, 20) is the same classifier — `config._validate` refuses one outside that range. `low_signal_frac` and `low_signal_wedge_deg` are manifest columns (covariates, never cuts), the `low_signal_wedge` QC flag fires on exactly these two frames, and `pipelines/verify_w1.py` pins both the frames and their widths so a third fails the check. `tests/test_harvest.py` covers the wedge, the plain-zero variant, the seam-straddling wedge (D12) and the speck-vs-wedge distinction. |
+
+## Dogs that did not bark (W1, measured on the full archive listing)
+
+Three defects that scoping expected, looked for in W1, and **did not find**.
+Recorded because "we checked and it is clean" is worth as much as a defect, and
+because the guards stay in place to catch it if the archive changes.
+
+- **No duplicate timestamps.** Not one, in all 8866 files — not even two frames
+  inside the same half-day. The `duplicate_timestamp` QC flag was inherited
+  from the PNG index, where duplicates are real. It stays, and it fires on
+  nothing.
+- **No reprocessing boundary inside the science window.** All 2787 pre-2015
+  files carry the same 2016-01 archive `Last-Modified` batch; only 2015-11
+  onward were reprocessed later (2016-02, -04, -05). Defect **D3** is therefore
+  a nuisance for reading dates, not a discontinuity in the series.
+- **Off-hour frames are rare, not systematic.** 4 of 2928 in the harvest window
+  (00:46, 12:36), against a nominal 00/12 UT grid whose real timestamps carry a
+  compositing minute of `:06` or `:16`.
+
+One thing W1 found and could not explain: the compositing minute comes in two
+families, `:06` (2073 frames) and `:16` (814) within the harvest window, with
+no obvious boundary. It is recorded in the frame manifest as a covariate and
+registered here as a *question*, not a defect, because nothing yet shows it
+matters.
 
 ## Still open, deliberately
 
