@@ -1,0 +1,322 @@
+# Conventions — normative
+
+This file is the single normative statement of every coordinate, format and
+resource convention in this project. **Anything elsewhere that contradicts this
+file is a bug in the other file.** Known defects in the inputs live in
+[known_dirt.md](known_dirt.md).
+
+Print the live values any time with:
+
+```
+python pipelines/check_conventions.py
+```
+
+---
+
+## 1. Coordinates
+
+The native maps are `3601 × 1801` float32 at 0.1°/px. **The FITS WCS is wrong on
+both axes (defect D1) and is never read.** The mapping is hard-coded in
+[`stereo_butterflai/grid.py`](../stereo_butterflai/grid.py):
+
+```
+lat = (row - 900) * 0.1      # row 0 = -90°, row 1800 = +90°
+lon = col * 0.1              # col 0 = 0° Carrington  (NOT what CRPIX1=1801 implies)
+```
+
+Every module imports its coordinates from `grid.py` and defines none of its own.
+
+### The working grid and its edge rule
+
+`3601` and `1801` are not divisible by 4, so the reduction to 0.4°/px must say
+what it drops:
+
+1. drop native column 3600 — the same physical meridian as column 0;
+2. drop native row 1800 — the `+90°` pole point;
+3. NaN-aware block-mean 4×4 over rows 0–1799 and columns 0–3599.
+
+Result: `900 × 450`, cell centres at `lon = 0.15 + 0.4 j` and
+`lat = -89.85 + 0.4 i`. The grid is **asymmetric by 0.1° in the topmost polar
+cell**. This is deliberate and harmless — all science is `|lat| < 60` and
+cos(lat) weighting drives the polar cells to ~zero weight. The exact cell-centre
+arrays are written into every store as coordinate variables, so nothing
+downstream recomputes them.
+
+Working at 0.4°/px costs nothing at region scale: object counts agree to ±1 and
+areas to within ~8% against native, for a 16× saving.
+
+### Area
+
+`cell_area_deg2(lat) = dlon · dlat · cos(lat)` — the weighting the outline and
+the notes specify. Summed over the working grid it closes on the sphere to a
+**relative 1.6e-6**; that residual is the finite-cell quadrature error and is
+expected. Do not "fix" it — doing so would make our areas differ from the
+notes' measured numbers for no scientific gain. `cell_area_deg2_exact` exists
+if an exact spherical area is ever genuinely needed.
+
+`deg2_to_uhem` converts to millionths of a hemisphere, the unit the sunspot
+catalogues use. Every comparison against KMAS goes through it.
+
+### Longitude wraps — and so must every neighbourhood operation
+
+Wrap-around is unaddressed across the entire published literature on this
+problem; handling it is a small genuine contribution of this project.
+
+Use `wrap_lon` and `lon_delta` instead of raw arithmetic. For anything with a
+neighbourhood, **double first, then operate, then label, then undouble**:
+
+```python
+doubled = grid.double_longitude(mask)
+doubled = binary_opening(binary_closing(doubled, se), se)
+labels  = grid.undouble_labels(ndimage.label(doubled)[0], mask.shape[-1])
+```
+
+Running morphology on the single-period array first silently breaks the seam:
+scipy's `binary_erosion` treats outside-the-array as background, so an opening
+eats the boundary columns and leaves a 1–2 px gap at lon 0/360. The object is
+then genuinely disconnected before labelling ever sees it. This was found by
+the W0 smoke test, which is why that test exists.
+
+### Spacecraft sign — easy to get backwards
+
+**STEREO-A leads Earth**, so the sub-A point crossed Earth's central meridian in
+the past and sits at **higher** Carrington longitude than `L0` (which decreases
+with time). Sub-B sits **lower**. See `grid.SUB_SPACECRAFT_SIGN`. The notes
+record getting this backwards once already.
+
+### Sub-Earth longitude
+
+`grid.L0()` wraps `sunpy.coordinates.sun.L0` and is **authoritative**.
+`grid.L0_closed_form()` is a cross-check only. They disagree, along with the
+burned-in PNG marker, by ~1.8° — defect D9, to be resolved in W2.
+
+---
+
+## 2. Formats
+
+| product | format |
+|---|---|
+| cubes, working | **Zarr v3** via xarray, one chunk per frame `(1, 450, 900)` |
+| cubes, release | **HDF5**, exported at W7; round-trip proven bitwise in W0 |
+| tables | **Parquet** |
+| lineage | **Parquet** node table + Parquet edge list — never a pickled graph |
+| manifests | **JSON**, written beside every product |
+| coverage | a `uint8` cube variable, 0–16 native pixels per working cell |
+
+One chunk per frame is what makes W1's harvest safely parallel: concurrent
+writes to independent chunks are safe in Zarr and are not in HDF5.
+
+The cube carries three variables, not two. `euv304` is the reduced intensity,
+`valid` is the coverage mask, and **`coverage` counts how many of the 16 native
+pixels in each working cell were finite**. The block mean is NaN-aware, so a
+cell on a coverage edge is the mean of however many pixels were observed —
+right, but it throws away *how many*, and at a seam or in the ramp-in era's
+longitude gap that number is the difference between a cell worth full weight
+and one worth a sixteenth. Recovering it later would mean re-reading 76 GB, so
+it is computed once in W1 and stored. `coverage == 0` exactly where `euv304` is
+NaN, and a test asserts it.
+
+Lineage is never pickled because W7 releases under a DOI and the graph must be
+language-neutral.
+
+---
+
+## 3. Pre-registration
+
+`config/project.yaml` holds a `preregistered:` block, and the whole config is
+hashed into every product manifest. Changing the block changes the hash, which
+is what makes the pre-registration checkable after the fact.
+
+- **Thresholds are always multiples of the per-frame quiet-Sun median**, never
+  absolute DN/s (hazard H2 / defect D4). Ladder: `[1.6, 1.9, 2.2]`. Measured on
+  all 2446 science frames, the reference falls **401 → 346 DN/s (−13.9%)**
+  across the window, so a 1.9× threshold fixed on the first frame would sit at
+  **2.21×** the last frame's own quiet Sun.
+- **The quiet-Sun median is computed on the WORKING grid**, over
+  `|lat| ≤ analysis_lat_limit`, and that number alone is the threshold
+  reference. The same statistic on the native grid runs ~0.6% lower (measured
+  over all 2928 frames: mean ratio **1.00647**, range 1.0041–1.0208, and the
+  working grid reads high on every single frame) — immaterial scientifically,
+  fatal reproducibly if left unpinned. Detection runs on the working grid, so
+  the reference is computed there. The native value rides along in the frame
+  manifest as `quiet_sun_native`, a cross-check and never a threshold.
+- **Do not compare either column to the scoping table's DN/s values.** The
+  one-frame-per-year table in `research_notes/` (373, 375, 354, 336 …) is a
+  **whole-map** median, poles included. `pipelines/verify_w1.py` reproduces
+  every one of those numbers to ±1 DN/s on the whole map, and the same frames
+  read 1.8% to 9.4% *higher* over `|lat| ≤ 60`. The offset is not a constant —
+  it tracks how much dim polar area the frame has — so the two series are
+  different quantities, not one rescaled into the other. The scoping table's
+  "373 → 215 DN/s" statement is about the whole map and about a span running to
+  2024, not about this project's science window.
+- **Rotation laws are used for prediction inside the tracker only, never fitted
+  to the data the longitude statistic is then computed on** — that is the 2003
+  error, and a 2025 review states flatly that nest identification "is sensitive
+  to the rotation rate assumed". Report sensitivity across ≥3 laws.
+
+Coefficients are **not transcribed into this repo**. They are taken by name
+from `sunpy.sun.models.differential_rotation`, so there is nothing to mistype,
+and `tests/test_config_and_resources.py` pins the resulting deg/day values:
+
+| model | source | deg/day at the equator (sidereal) |
+|---|---|---|
+| `howard` | Howard et al. (1990), small magnetic features — [doi:10.1007/BF00156795](https://doi.org/10.1007/BF00156795) | 14.3263 |
+| `snodgrass` | Snodgrass (1983), via Beck (2000) — [doi:10.1023/A:1005226402796](https://doi.org/10.1023/A:1005226402796) | 14.1135 |
+| `allen` | Allen's *Astrophysical Quantities* | 14.4400 |
+| `rigid` | sidereal Carrington rate | 14.1844 |
+
+Reference law: `howard`, because it is fitted to **small magnetic features**,
+which is the closest available analogue to EUV plage.
+
+---
+
+## 4. Machine constraints
+
+**This is a shared machine. Nothing may take more than 2/3 of any resource.**
+
+Enforced in [`stereo_butterflai/resources.py`](../stereo_butterflai/resources.py)
+and validated in `config.py`, not left to discipline:
+
+- `resources.worker_count()` — **never** `os.cpu_count()`. Capped at 40 of 64.
+- `resources.thread_env()` / `apply_thread_limits()` — bounds `OMP`, `OPENBLAS`,
+  `MKL`, `NUMEXPR` and `VECLIB` threads. This matters more than the pool size:
+  an unconstrained BLAS runs 64 threads *inside each* worker.
+- `resources.memory_guard()` — refuses rather than triggering the OOM killer on
+  someone else's job. Cap 600 GB of ~1007 GB.
+- **No GPU.** `use_gpu` is `false` and config rejects `true`. Nothing in W0–W11
+  as scoped needs one. If the W4 CNN upgrades are ever pursued, that is a
+  separate decision that starts by checking who else is on the GPUs.
+- **No unconditional GPU import** anywhere (`cuml`, `cupy`, `torch`, `jax`) —
+  defect D8, inherited as a lesson from the sibling repo.
+
+### Long jobs must outlive the session that started them
+
+W1 mirrors 76 GB over a public host — about two hours — and the full chain is
+longer than one sitting. No pipeline may depend on an editor window, an SSH
+connection or an agent session staying alive.
+
+`stereo_butterflai.harvest.runner` supplies the machinery: `--detach` (a new
+session, so the job is reparented to init), `--status` (readable from any later
+shell), an exclusive `flock` so two runs cannot race, a JSON state file written
+atomically, and SIGTERM handling that finishes the item in flight and flushes.
+`systemd --user` is deliberately **not** used — `Linger=no` on this machine, so
+such units die at logout, which is the opposite of what is wanted.
+
+**The guarantee is restartability, not detachment.** Every stage is idempotent
+and resumes from durable on-disk state: a mirrored file counts as done only at
+exactly `harvest.expected_bytes`, and an ingested frame counts as done only
+once its row is in the fsync'd ledger. A hard kill costs the item in flight and
+nothing else.
+
+### Disk
+
+`/home` has **under 10 GB free**; `/d0` has terabytes. Data and products live
+under the repo (which is on `/d0`) and are gitignored. Override with
+`$STEREO_BFLY_DATA`.
+
+Conda's `envs_dirs` and `pkgs_dirs` already resolve to `/d0` via `~/.condarc`.
+**pip does not** — its cache defaults to `/home/<user>/.cache/pip`, already
+15 GB. Always:
+
+```
+export PIP_CACHE_DIR=/d0/$USER/.cache/pip
+```
+
+The environment is deliberately all conda-forge (including `spiceypy`) so the
+`pip:` section is empty and this rarely bites.
+
+### `aiapy`
+
+Listed in the outline's W0 line, but it exists for **raw** AIA preparation (PSF
+deconvolution, degradation correction). This project consumes **already
+composited** JHU/APL maps and never touches raw AIA, so it is an optional extra
+(`pip install -e '.[aia]'`), not a core dependency.
+
+---
+
+## 5. Geometry (W2)
+
+### SPICE supplies positions; sunpy supplies the Carrington convention
+
+**Nothing in this repository defines Carrington except
+[`grid.L0`](../stereo_butterflai/grid.py) and
+[`geometry/ephemeris.to_carrington`](../stereo_butterflai/geometry/ephemeris.py),
+which are the same definition.** SPICE returns a position vector; the
+conversion to Carrington longitude is sunpy's
+`HeliographicCarrington(observer='self')`. `heliospheric.tf` defines HCI and
+HEEQ but no Carrington frame, and SPICE's `IAU_SUN` is a different convention
+entirely.
+
+That division is what makes the SPICE-vs-Horizons cross-check mean anything:
+both ephemerides go through the *same* conversion, so a disagreement is about
+**where the spacecraft was** and never about what Carrington means.
+
+The chain is checked rather than asserted — Earth's barycentric position put
+through it reproduces `sunpy.sun.L0` and `B0` to **1e-4 deg**, pinned by
+`tests/test_geometry.py`.
+
+### The emission angle is exact at finite distance
+
+For an observer at Carrington `(L_o, B_o)` and heliocentric distance `D` in
+**solar radii**, and a surface point at `(lon, lat)`:
+
+```
+rho = sin(lat) sin(B_o) + cos(lat) cos(B_o) cos(lon - L_o)   # cos(heliocentric angle)
+mu  = (D rho - 1) / sqrt(D^2 + 1 - 2 D rho)                  # cos(emission angle)
+visible  <=>  mu > 0  <=>  rho > 1/D
+```
+
+`mu = rho` is the infinite-distance limit and puts the limb at 90°, where it
+actually sits at **89.73° at 1 AU**. STEREO-A and B are at ~0.956 and
+~1.043 AU, so the correction **differs between observers** — precisely where
+it matters, at the seams.
+
+### Two winner rules, because the compositor's is not known to be either
+
+The JHU/APL routine joins winner-takes-all "by apparent distance from disk
+centre". Because A and B are at different distances, *apparent distance*,
+*heliocentric angle* and *mu* choose different owners in a narrow band around
+each seam. `emission.winner_map` computes both candidate rules; the measured
+seams adjudicate. The winner map carries a **`nobody` state (0)** — the
+ramp-in and two-observer eras have longitudes nobody images, and so do the
+three one-observer frames.
+
+`mu` is **NaN where no observer sees the pixel**, never 0. "Unobserved" and
+"seen edge-on" are different statements, and conflating them is defect D15 in
+miniature.
+
+### The geometry product of record is the table, not the cube
+
+`data/geometry/observers.parquet` holds nine numbers per frame and everything
+else follows from it: `emission.nearest_mu` rebuilds any frame's map in about
+a millisecond. `geom_0p4.zarr` (`mu`, `winner`, ~5.5 GB) is a **derived
+convenience** so W3 can regress intensity on emission angle as an aligned
+xarray operation. A test asserts the stored copy is bitwise what the function
+returns, so the two cannot drift.
+
+---
+
+## 6. The config hash is split
+
+`config_hash` covers the **whole** `project.yaml` and is the provenance
+record stamped into every manifest. It is **not** what a resumable stage keys
+its ledger on.
+
+W1 keyed its ingest ledger on the whole-file hash, which was right in spirit —
+"resumption must mean *this work is already done*" — and too wide in scope:
+adding W2's unrelated `geometry:` block marked all 2928 ingested frames stale.
+At W1 scale that is 76 seconds; after W4 it is a full detection re-run.
+
+So each stage declares the sections it depends on, and
+`config.section_hash(raw, sections)` hashes only those:
+
+| stage | sections |
+|---|---|
+| ingest (W1) | `archive`, `grid`, `preregistered` |
+| geometry (W2) | `geometry`, `grid` |
+
+Both hashes go into every manifest. Provenance answers *what was the entire
+config*; the section hash answers *is this work still valid*. The ledger
+itself lives in [`runstate.py`](../stereo_butterflai/runstate.py), shared by
+every stage, because a second copy of a resume mechanism is a second place for
+"already done" to drift.

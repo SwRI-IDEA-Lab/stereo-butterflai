@@ -1,0 +1,40 @@
+# stereo-butterflai development environment.
+#
+# IMPORTANT (shared machine, see docs/conventions.md):
+#   * conda envs and pkgs already resolve to /d0 via ~/.condarc -- do NOT let
+#     anything land on /home, which has <10 GB free.
+#   * export PIP_CACHE_DIR=/d0/amunozj/.cache/pip before creating this env.
+#   * No GPU packages. This project uses no GPU (resources.use_gpu = false).
+#     An unconditional cuml/jax/torch import is defect D8; do not introduce one.
+name: stereo-bfly
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  # numerics
+  - numpy>=2.0
+  - scipy
+  - scikit-image
+  - scikit-learn          # W6 sunspot-likelihood score
+  - pandas
+  # solar / astronomy
+  - astropy>=6.0
+  - sunpy>=6.0
+  - spiceypy              # W2 ephemeris
+  # storage
+  - xarray
+  - zarr>=3.0
+  - numcodecs
+  - dask
+  - h5py                  # release-format export
+  - pyarrow               # parquet tables
+  - pyyaml
+  # plotting / interactive
+  - matplotlib
+  - tqdm
+  - requests
+  - networkx              # W5 lineage graph (in memory; on disk it is parquet)
+  # dev
+  - pytest
+  - black
+  - ipykernel

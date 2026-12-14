@@ -1,0 +1,15 @@
+{
+  "frames_sha256": "f142adbc64bf5a39c4dd30f5a7d1851b4679632f09d40b085d5298c188b698b5",
+  "m3_amplitude": 0.06,
+  "n_frames": 8,
+  "n_lineage_edges": 6,
+  "n_truth_rows": 26,
+  "quiet_sun_0": 373.0,
+  "quiet_sun_decay": 0.42,
+  "seed": 20261214,
+  "shape": [
+    8,
+    450,
+    900
+  ]
+}

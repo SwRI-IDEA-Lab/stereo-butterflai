@@ -221,3 +221,14 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# ---- stereo-butterflai ----
+# Data and products live on /d0 and are unversioned.  /home has <10 GB free;
+# never write data there.  Override the root with $STEREO_BFLY_DATA.
+/data/
+/output/
+
+# The synthetic fixture is REGENERATED at test time from a fixed seed; only the
+# generator and the SHA-256 manifest are committed.  See tests/fixtures/README.md.
+/tests/fixtures/synthetic/*
+!/tests/fixtures/synthetic/manifest.json

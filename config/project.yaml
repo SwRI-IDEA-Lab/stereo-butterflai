@@ -1,0 +1,208 @@
+# stereo-butterflai -- project configuration.
+#
+# This file is hashed into every product manifest (see stereo_butterflai/provenance.py).
+# Changing anything under `preregistered` changes the hash, which is the point:
+# it makes the pre-registration checkable after the fact.
+#
+# Normative companion: docs/conventions.md.  Known defects: docs/known_dirt.md.
+
+project: stereo-butterflai
+config_version: 1
+
+# ---------------------------------------------------------------- eras
+# Longitude-gap fractions measured on one frame per month; see
+# research_notes/.../own_data_measurements.md section 2 and 12.
+era:
+  science:                      # the only window with complete 360 deg coverage
+    start: 2011-02-01
+    # 2014-08-18, not 2014-09-30: the FITS archive has NO files between
+    # 2014-08-18 and 2015-11-03, although the PNG product runs continuously
+    # through that span.  Measured from the archive listing in W1; defect D13.
+    end:   2014-08-18
+    longitude_gap: 0.00
+    requires_mask: false
+  ramp_in:
+    start: 2010-08-15
+    end:   2011-01-31
+    longitude_gap: 0.08         # 8% -> 0% as A and B separate
+    requires_mask: true
+  two_observer:
+    start: 2015-07-15
+    end:   2016-01-04
+    longitude_gap: 0.05
+    requires_mask: true
+  harvest:                      # what W1 mirrors
+    start: 2010-08-01
+    end:   2016-01-31
+
+# ---------------------------------------------------------------- archive
+archive:
+  fits_root:    "https://solar.jhuapl.edu/secchi/jpl/euvisdo_maps_carrington/304fits/"
+  fits_pattern: "{yyyymmdd}_{hhmmss}_{wave:03d}.fts"
+  png_root:     "https://solar.jhuapl.edu/secchi/EUV_synchronic/euvi_aia/"
+  wavelength:   304
+  cadence_hours: 12
+  reprocessing_date: 2016-01-26   # header DATE on pre-2016 files; defect D3
+
+# ---------------------------------------------------------------- harvest
+# Mirror politeness and integrity policy (W1).  solar.jhuapl.edu is a public
+# NASA/APL host with no stated rate policy: 4 connections, retry with backoff,
+# resume via HTTP Range (the server sends Accept-Ranges: bytes).
+#
+# expected_bytes is exact, not nominal: one 2880-byte header block plus
+# 3601 x 1801 float32 padded to a 2880 multiple = 25945920.  Every file in the
+# archive listing matches it, so it is a free integrity check on every download.
+harvest:
+  connections:     4
+  retries:         3
+  backoff_seconds: [5, 15, 45]
+  expected_bytes:  25945920
+  user_agent:      "stereo-butterflai/0.1"
+  timeout_seconds: 120
+
+# ---------------------------------------------------------------- grid
+# The FITS WCS is WRONG ON BOTH AXES (defect D1).  These values are hard-coded
+# from the empirical cross-correlation against the PNG for the same timestamp
+# (corr 0.843 linear-latitude vs 0.12 sin-latitude).  Never read the header WCS.
+grid:
+  trust_header_wcs: false
+  native:
+    nlon: 3601
+    nlat: 1801
+    dlon: 0.1
+    dlat: 0.1
+    lat_zero_row: 900           # lat = (row - 900) * 0.1
+    lon_zero_col: 0             # lon = col * 0.1   (NOT what CRPIX1=1801 implies)
+    drop_last_lon_col: true     # col 3600 duplicates col 0 (same meridian)
+    drop_last_lat_row: true     # row 1800 is the +90 deg pole point
+  working:
+    nlon: 900
+    nlat: 450
+    dlon: 0.4
+    dlat: 0.4
+    block: 4                    # 4x4 block mean of the native array
+  analysis_lat_limit: 60.0      # all science statistics are |lat| < this
+
+# ---------------------------------------------------------------- geometry
+# W2.  SPICE supplies the POSITION VECTOR; sunpy supplies the CARRINGTON
+# CONVENTION.  Nothing else in this repository defines Carrington, which is
+# what makes the SPICE-vs-Horizons cross-check a statement about WHERE THE
+# SPACECRAFT WAS rather than about what Carrington means.
+#
+# The product is built OFFLINE from the mirrored kernels.  JPL Horizons is a
+# cross-check that runs in verify_w2.py and never in the build path: an
+# unattended run must not be able to stall on a live web service, and a W2
+# product must be reproducible years later from the kernel mirror alone.
+geometry:
+  kernel_root: "https://soho.nascom.nasa.gov/solarsoft/stereo/gen/data/spice/"
+
+  # Exact sizes, not nominal -- the same policy as harvest.expected_bytes, so
+  # every download is integrity-checked for free.  The depm files are the
+  # DEFINITIVE ephemerides (reconstructed), not the predicted ones.  The set
+  # spans the harvest window with overlap; fetch_kernels.py asserts that the
+  # union actually covers it continuously before any ephemeris is computed.
+  kernels:
+    - {path: gen/naif0012.tls,                    bytes: 5257}      # leapseconds
+    - {path: gen/pck00010.tpc,                    bytes: 126143}    # body constants
+    - {path: gen/heliospheric.tf,                 bytes: 9767}      # HCI / HEEQ frames
+    - {path: gen/de405.bsp,                       bytes: 10898432}  # planetary ephemeris
+    - {path: depm/ahead/ahead_2010_208_01.depm.bsp,   bytes: 7432192}
+    - {path: depm/ahead/ahead_2012_138_01.depm.bsp,   bytes: 5435392}
+    - {path: depm/ahead/ahead_2013_130_01.depm.bsp,   bytes: 3139584}
+    - {path: depm/ahead/ahead_2015_076_01.depm.bsp,   bytes: 5599232}
+    - {path: depm/ahead/ahead_2015_219_01.depm.bsp,   bytes: 6753280}
+    - {path: depm/ahead/ahead_2018_019_01.depm.bsp,   bytes: 7375872}
+    - {path: depm/behind/behind_2010_203_01.depm.bsp, bytes: 7392256}
+    - {path: depm/behind/behind_2011_193_01.depm.bsp, bytes: 3228672}
+    - {path: depm/behind/behind_2012_265_01.depm.bsp, bytes: 3544064}
+    - {path: depm/behind/behind_2014_002_01.depm.bsp, bytes: 4037632}
+    - {path: depm/behind/behind_2014_271_01.depm.bsp, bytes: 2298880}
+    - {path: depm/behind/behind_2016_256_01.depm.bsp, bytes: 190464}
+
+  # The three contributing observers.  SDO sits ~42000 km from Earth centre,
+  # which is 2.8e-4 AU and so 0.016 deg of Carrington longitude as seen from
+  # the Sun -- two orders below the 0.4 deg working pixel.  Earth is therefore
+  # used for the SDO/AIA component, and verify_w2.py measures the offset
+  # rather than asserting it is small.
+  observers: [Earth, STEREO-A, STEREO-B]
+  naif_ids:  {STEREO-A: -234, STEREO-B: -235}
+
+  ephemeris_source:  spice     # the product.  horizons is the cross-check.
+  carrington_source: sunpy     # the ONE Carrington definition in this project
+  horizons_tol_deg:  0.01      # verify_w2 fails above this
+
+  # STEREO-B was lost 2014-10-01, inside the harvest window and after the
+  # science window ends.  Frames past the last B ephemeris legitimately have
+  # two observers, not three; the winner map carries a "nobody" state and this
+  # is not an error.
+  b_contact_lost: 2014-10-01
+
+  # The seam / Carrington-convention measurement (W2 section 3d).  A few
+  # hundred frames spanning 2011-02 -> 2014-08 resolves an annual term over
+  # 3.6 years with margin.
+  seam_sample:    400
+  seam_lat_limit: 45.0
+  seam_half_width_deg: 12.0    # window either side of a predicted seam
+
+# ---------------------------------------------------------------- storage
+storage:
+  working_format: zarr          # zarr v3, one chunk per frame
+  release_format: hdf5          # exported at W7
+  table_format:   parquet
+  chunk: [1, 450, 900]          # (time, lat, lon)
+  compressor:
+    cname:  zstd
+    clevel: 5
+    shuffle: shuffle
+
+# ---------------------------------------------------------------- paths
+# Repo-relative, which places them on /d0.  /home has <10 GB free -- never
+# write data there.  Override the root with $STEREO_BFLY_DATA.
+paths:
+  data_root: data
+  raw_fits:  data/raw/304fits
+  cubes:     data/cubes
+  catalog:   output/catalog
+  figures:   output/figures
+  logs:      output/logs
+
+references:
+  kmas_csv: /d0/amunozj/git_repos/sunspot-homogenization/output/groups/kmas/kmas_12_final_all_1954-2026.csv
+
+# ---------------------------------------------------------------- resources
+# SHARED MACHINE.  Never exceed 2/3 of any resource -- CPU, RAM or GPU.
+# Enforced by stereo_butterflai/resources.py; nothing calls os.cpu_count().
+resources:
+  max_workers:   40             # of 64 cores (62.5%)
+  max_memory_gb: 600            # of ~1007 GB (60%)
+  use_gpu:       false          # this project needs no GPU at all
+  nice:          10
+
+# ---------------------------------------------------------------- preregistered
+# Fixed in W0.  Cited in every W8/W10 table.  Changing this changes config_hash.
+preregistered:
+  # Multiples of the PER-FRAME quiet-Sun median.  Never an absolute DN/s value:
+  # the quiet-Sun median drifts 373 -> 215 DN/s across the series (defect D4/H2).
+  threshold_ladder: [1.6, 1.9, 2.2]
+  min_area_deg2:    [4, 15]
+
+  # Below this, in DN/s, a pixel is NOT DATA -- it is a missing observer that
+  # the compositor wrote as near-zero noise instead of NaN (defect D15).  It is
+  # not a tuned cut: over all 2928 harvested frames the 2921 healthy ones have
+  # a minimum band value of 21.6 DN/s and NOT ONE pixel below it, while the 7
+  # affected frames run down to -210 DN/s.  Any value between about 1 and 20
+  # separates them identically.  Quiet-Sun, p99 and longitude-gap statistics
+  # all exclude pixels below this floor.
+  low_signal_floor: 10.0
+
+  # Rotation laws.  Used ONLY for prediction inside the tracker (W5), NEVER
+  # fitted to the data the longitude statistic is then computed on -- that is
+  # the 2003 error the outline names.  Report sensitivity across all of them.
+  #
+  # Coefficients are NOT transcribed here.  They are taken from sunpy's own
+  # `sunpy.sun.models.differential_rotation`, by model name, so there is no
+  # transcription to get wrong; tests/test_rotation.py pins the resulting
+  # deg/day values.  Citations in docs/conventions.md.
+  rotation_laws: [howard, snodgrass, allen, rigid]
+  reference_rotation: howard    # Howard et al. (1990), small magnetic features
+  rotation_frame: sidereal

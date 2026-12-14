@@ -1,0 +1,49 @@
+# NOTE: build-backend is `setuptools.build_meta`.  The sibling repo
+# sunspot-homogenization declares `setuptools.backends.legacy:build`, which does
+# not exist, so `pip install -e .` cannot work there (its finding F5, our D7).
+# Do not copy that line here; the editable install is checked in the test suite.
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "stereo-butterflai"
+version = "0.1.0"
+description = "Continuous full-Sun EUV active-region identity from STEREO + SDO 304 A synchronic maps"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=2.0",
+    "scipy>=1.11",
+    "scikit-image>=0.22",
+    "scikit-learn>=1.4",
+    "pandas>=2.1",
+    "astropy>=6.0",
+    "sunpy>=6.0",
+    "spiceypy>=6.0",
+    "xarray>=2024.1",
+    "zarr>=3.0",
+    "dask>=2024.1",
+    "h5py>=3.10",
+    "pyarrow>=14.0",
+    "pyyaml>=6.0",
+    "matplotlib>=3.8",
+    "tqdm>=4.66",
+    "requests>=2.28",
+    "networkx>=3.0",
+]
+
+[project.optional-dependencies]
+# aiapy exists for RAW AIA preparation (PSF deconvolution, degradation
+# correction).  This project consumes ALREADY-COMPOSITED JHU/APL maps and never
+# touches raw AIA, so it is not a core dependency.  See docs/conventions.md.
+aia = ["aiapy>=0.7"]
+dev = ["pytest>=7.4", "black>=24.0", "ipykernel>=6.0"]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["stereo_butterflai*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --tb=short"
+filterwarnings = ["error::FutureWarning"]
