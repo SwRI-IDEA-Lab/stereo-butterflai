@@ -63,7 +63,7 @@ def test_hdf5_roundtrip_is_bitwise(small_cube, tmp_path):
     store.to_hdf5(path, tmp_path / "cube.h5")
     back = store.from_hdf5(tmp_path / "cube.h5")
 
-    for var in ("euv304", "valid"):
+    for var in ("euv304", "valid", "coverage"):
         a, b = src[var].values, back[var].values
         assert a.dtype == b.dtype
         np.testing.assert_array_equal(np.nan_to_num(a, nan=-9e9),
@@ -79,3 +79,31 @@ def test_write_frame_rejects_a_wrong_shape(small_cube):
     path, _ = small_cube
     with pytest.raises(ValueError, match="frame shape"):
         store.write_frame(path, 0, np.zeros((100, 100), dtype="f4"))
+
+
+def test_write_frame_rejects_a_mismatched_coverage_array(small_cube):
+    path, frames = small_cube
+    with pytest.raises(ValueError, match="coverage shape"):
+        store.write_frame(path, 0, frames[0],
+                          coverage=np.zeros((10, 10), dtype="uint8"))
+
+
+def test_coverage_defaults_to_full_where_the_frame_is_finite(small_cube):
+    """Omitted coverage degrades gracefully; W1 always passes the real counts."""
+    path, frames = small_cube
+    ds = store.open_cube(path)
+    cov = ds["coverage"].values
+    assert cov.dtype == np.uint8
+    assert cov.max() == grid.BLOCK ** 2
+    np.testing.assert_array_equal(cov == 0, np.isnan(frames))
+
+
+def test_coverage_is_stored_as_written(small_cube):
+    """A partially covered cell must keep its count, not be rounded to 0 or 16."""
+    path, frames = small_cube
+    cov = np.full(frames[0].shape, grid.BLOCK ** 2, dtype="uint8")
+    cov[:, :3] = 0                      # the NaN columns the fixture injects
+    cov[10, 10] = 7                     # a seam cell: 7 of 16 native pixels
+    store.write_frame(path, 0, frames[0], coverage=cov)
+    ds = store.open_cube(path)
+    assert int(ds["coverage"].isel(time=0)[10, 10]) == 7
