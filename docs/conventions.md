@@ -231,3 +231,92 @@ Listed in the outline's W0 line, but it exists for **raw** AIA preparation (PSF
 deconvolution, degradation correction). This project consumes **already
 composited** JHU/APL maps and never touches raw AIA, so it is an optional extra
 (`pip install -e '.[aia]'`), not a core dependency.
+
+---
+
+## 5. Geometry (W2)
+
+### SPICE supplies positions; sunpy supplies the Carrington convention
+
+**Nothing in this repository defines Carrington except
+[`grid.L0`](../stereo_butterflai/grid.py) and
+[`geometry/ephemeris.to_carrington`](../stereo_butterflai/geometry/ephemeris.py),
+which are the same definition.** SPICE returns a position vector; the
+conversion to Carrington longitude is sunpy's
+`HeliographicCarrington(observer='self')`. `heliospheric.tf` defines HCI and
+HEEQ but no Carrington frame, and SPICE's `IAU_SUN` is a different convention
+entirely.
+
+That division is what makes the SPICE-vs-Horizons cross-check mean anything:
+both ephemerides go through the *same* conversion, so a disagreement is about
+**where the spacecraft was** and never about what Carrington means.
+
+The chain is checked rather than asserted — Earth's barycentric position put
+through it reproduces `sunpy.sun.L0` and `B0` to **1e-4 deg**, pinned by
+`tests/test_geometry.py`.
+
+### The emission angle is exact at finite distance
+
+For an observer at Carrington `(L_o, B_o)` and heliocentric distance `D` in
+**solar radii**, and a surface point at `(lon, lat)`:
+
+```
+rho = sin(lat) sin(B_o) + cos(lat) cos(B_o) cos(lon - L_o)   # cos(heliocentric angle)
+mu  = (D rho - 1) / sqrt(D^2 + 1 - 2 D rho)                  # cos(emission angle)
+visible  <=>  mu > 0  <=>  rho > 1/D
+```
+
+`mu = rho` is the infinite-distance limit and puts the limb at 90°, where it
+actually sits at **89.73° at 1 AU**. STEREO-A and B are at ~0.956 and
+~1.043 AU, so the correction **differs between observers** — precisely where
+it matters, at the seams.
+
+### Two winner rules, because the compositor's is not known to be either
+
+The JHU/APL routine joins winner-takes-all "by apparent distance from disk
+centre". Because A and B are at different distances, *apparent distance*,
+*heliocentric angle* and *mu* choose different owners in a narrow band around
+each seam. `emission.winner_map` computes both candidate rules; the measured
+seams adjudicate. The winner map carries a **`nobody` state (0)** — the
+ramp-in and two-observer eras have longitudes nobody images, and so do the
+three one-observer frames.
+
+`mu` is **NaN where no observer sees the pixel**, never 0. "Unobserved" and
+"seen edge-on" are different statements, and conflating them is defect D15 in
+miniature.
+
+### The geometry product of record is the table, not the cube
+
+`data/geometry/observers.parquet` holds nine numbers per frame and everything
+else follows from it: `emission.nearest_mu` rebuilds any frame's map in about
+a millisecond. `geom_0p4.zarr` (`mu`, `winner`, ~5.5 GB) is a **derived
+convenience** so W3 can regress intensity on emission angle as an aligned
+xarray operation. A test asserts the stored copy is bitwise what the function
+returns, so the two cannot drift.
+
+---
+
+## 6. The config hash is split
+
+`config_hash` covers the **whole** `project.yaml` and is the provenance
+record stamped into every manifest. It is **not** what a resumable stage keys
+its ledger on.
+
+W1 keyed its ingest ledger on the whole-file hash, which was right in spirit —
+"resumption must mean *this work is already done*" — and too wide in scope:
+adding W2's unrelated `geometry:` block marked all 2928 ingested frames stale.
+At W1 scale that is 76 seconds; after W4 it is a full detection re-run.
+
+So each stage declares the sections it depends on, and
+`config.section_hash(raw, sections)` hashes only those:
+
+| stage | sections |
+|---|---|
+| ingest (W1) | `archive`, `grid`, `preregistered` |
+| geometry (W2) | `geometry`, `grid` |
+
+Both hashes go into every manifest. Provenance answers *what was the entire
+config*; the section hash answers *is this work still valid*. The ledger
+itself lives in [`runstate.py`](../stereo_butterflai/runstate.py), shared by
+every stage, because a second copy of a resume mechanism is a second place for
+"already done" to drift.
