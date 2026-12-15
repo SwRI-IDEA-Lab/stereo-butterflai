@@ -159,6 +159,7 @@ pipelines/
   run_w4.sh                  the whole W4 chain, detachable
   verify_w4.py               31 cross-checks against things W4 did not write
   w4_report_numbers.py       every number in the W4 report
+  make_w4_figures.py         the W4 figure set h01-h05, h08
   make_fixtures.py           synthetic fixture (--check verifies reproducibility)
   make_real_fixture.py       reduce downloaded FITS into the committed fixture
   make_kmas_fixture.py       extract the KMAS excerpt incl. its F2 defect

@@ -29,7 +29,7 @@ from stereo_butterflai.config import (DETECT_SECTIONS, GEOMETRY_SECTIONS,    # n
 from stereo_butterflai.crosslink import benchmark as bm, kmas_reference as kr  # noqa: E402
 from stereo_butterflai.runstate import read_ledger                           # noqa: E402
 
-from _w3_common import science_frames, work_hash_q                           # noqa: E402
+from _w3_common import cube_path, science_frames, work_hash_q                           # noqa: E402
 from _w4_common import (all_cells, catalog_dir, detect_dir, is_licensed,      # noqa: E402
                         kmas_csv_path, object_shard_dir, primary_cell,
                         work_hash_w4)
@@ -56,6 +56,41 @@ def wall_from_log(pattern: str) -> str:
         if m:
             return f"{m.group(2)}s wall, {m.group(1)} items ({hits[-1].name})"
     return f"no completion line in {hits[-1].name}"
+
+
+def wedge_fill(cfg) -> list[str]:
+    """How much of each one-observer wedge the compositor filled, and how brightly.
+
+    Measured on the RAW frame: the conditioned field has already had the
+    no-data question answered upstream, so asking it there would measure the
+    answer rather than the defect (D16).
+    """
+    from stereo_butterflai.detect import qc
+    from stereo_butterflai.io import store
+    from stereo_butterflai.photometry import condition
+    from condition_cube import observer_wide, states_of
+
+    raw = store.open_cube(cube_path())
+    wide, sci = observer_wide(), science_frames()
+    floor = float(cfg.preregistered.low_signal_floor)
+    out = []
+    for _, r in sci[sci.one_observer].iterrows():
+        j = int(r.frame_index)
+        st = states_of(wide[wide.t_obs == r.t_obs].iloc[0])
+        f = raw.euv304.isel(time=j).values
+        _mu, _w, info = condition.frame_geometry(
+            st, f, one_observer=True, rule=cfg.preregistered.winner_rule)
+        m = np.broadcast_to(np.asarray(qc.wedge_mask(
+            st, missing=info["missing"],
+            cutoff_deg=info["cutoff_deg"])), f.shape)
+        inside, outside = f[m], f[~m]
+        above = float(np.mean(np.nan_to_num(inside, nan=-1.0) >= floor))
+        p90i = float(np.percentile(inside[np.isfinite(inside)], 90))
+        p90o = float(np.percentile(outside[np.isfinite(outside)], 90))
+        out.append(f"{str(r.t_obs)[:10]}  {100*above:5.1f}% of the wedge above "
+                   f"floor = {100*m.sum()*above/f.size:5.2f}% of the map;  "
+                   f"p90 {p90i:6.1f} DN/s inside against {p90o:6.1f} outside")
+    return out
 
 
 def main() -> int:
@@ -128,6 +163,19 @@ def main() -> int:
     print("  contribution -- and this is its size.")
     allstr = int(d["straddles_seam"].sum())
     print(f"  over all six cells: {allstr} of {len(d)} ({100*allstr/len(d):.2f}%)")
+    print("\n  the fraction rises WITH the area floor, not against it:")
+    for (r, f), g in d.groupby(["rung", "min_area_deg2"]):
+        print(f"    {r}x/{f:5.0f}deg2  {100*g['straddles_seam'].mean():6.2f}% "
+              f"straddle;  median area {g['area_deg2'].median():7.1f} deg2, "
+              f"straddlers {g.loc[g['straddles_seam'], 'area_deg2'].median():7.1f}")
+    print("  a higher floor keeps only the larger objects, and larger objects")
+    print("  span more longitude, so more of them cross any given meridian.")
+    print(f"  primary cell: straddler median area "
+          f"{p.loc[p['straddles_seam'], 'area_deg2'].median():.1f} deg2 against "
+          f"{p.loc[~p['straddles_seam'], 'area_deg2'].median():.1f} for the rest;")
+    print(f"  mean longitude extent "
+          f"{p.loc[p['straddles_seam'], 'lon_extent_deg'].mean():.1f} deg against "
+          f"{p.loc[~p['straddles_seam'], 'lon_extent_deg'].mean():.1f}")
 
     # ---------------------------------------------------------------- 4
     head(4, "thresholds and QC: measured per frame, never assumed")
@@ -156,6 +204,12 @@ def main() -> int:
         print(f"    {str(r['t_obs'])[:10]}  {int(r['wedge_finite_masked'])} "
               f"FINITE pixels removed from a region no observer imaged")
     print("  finite, not NaN: defect D15 again, and the reason the mask exists.")
+    print("\n  but the three frames are NOT alike -- how much of each wedge")
+    print("  the COMPOSITOR filled with above-floor values, on the raw frame:")
+    for line in wedge_fill(cfg):
+        print(f"    {line}")
+    print("  W1 measured that trusting such pixels set those frames' thresholds")
+    print("  25-34% too low.  Masking costs at most a thin rim on 3 of 2446.")
 
     # ---------------------------------------------------------------- 5
     head(5, "the sensitivity report: all five licensed cells, plus the excluded")

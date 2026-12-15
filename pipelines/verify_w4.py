@@ -578,7 +578,12 @@ def main() -> int:
         text = re.sub(r"\d{4}-\d{2}-\d{2}", " ", rep.read_text())
         corpus_n = corpus.replace("\u202f", "").replace(",", "")
         quoted = set()
-        for m in re.finditer(r"\*\*([^*]+)\*\*", text):
+        # NOT [^*]+ : a single-asterisk italic anywhere in the document
+        # (*verbatim*, *not* alike) stops that class from spanning, the
+        # matcher re-syncs on the wrong asterisks, and every bold AFTER it is
+        # silently dropped.  That bug hid 51 of this report's 130 numbers --
+        # a check quietly testing two thirds of what it claimed.
+        for m in re.finditer(r"\*\*(.+?)\*\*", text, re.S):
             chunk = m.group(1).replace("\u202f", "").replace(",", "")
             for t in re.findall(r"\d+\.\d+|\d{3,}", chunk):
                 quoted.add(t)

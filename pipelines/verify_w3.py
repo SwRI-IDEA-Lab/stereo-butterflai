@@ -305,7 +305,10 @@ def main() -> int:
             # not claims (section numbers, counts of figures) are not bolded.
             text = re.sub(r"\d{4}-\d{2}-\d{2}", " ", rep.read_text())
             quoted = set()
-            for m in re.finditer(r"\*\*([^*]+)\*\*", text):
+            # Non-greedy with DOTALL, never [^*]+ -- see verify_w4
+            # check 13: a lone italic asterisk makes that class re-sync and
+            # silently drop every bolded number after it.
+            for m in re.finditer(r"\*\*(.+?)\*\*", text, re.S):
                 for t in re.findall(r"\d+\.\d+|\d{3,}", m.group(1)):
                     quoted.add(t)
             missing = sorted(t for t in quoted

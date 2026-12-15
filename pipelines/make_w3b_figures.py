@@ -60,7 +60,9 @@ def main() -> int:
     cfg = load_config()
     pre = cfg.preregistered
     nbins = int(cfg.photometry["gate_lon_bins"])
-    out_dir = ROOT / "output/figures/w3b"
+    # docs/, not output/: the W3b report links to `figures/w3b/`, and this
+    # script writing elsewhere is why that link pointed at nothing.
+    out_dir = ROOT / "docs/results/figures/w3b"
     out_dir.mkdir(parents=True, exist_ok=True)
 
     model = qe.QuantileEfficiency.read(quantile_model_path("all"))

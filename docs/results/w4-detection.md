@@ -11,7 +11,10 @@
 
 > **Every number below is printed by `pipelines/w4_report_numbers.py` or
 > `pipelines/verify_w4.py`**, both committed, both runnable against the
-> products.
+> products, and `verify_w4.py` check 13 fails if any bolded number here is
+> not. Figures are referred to by code (`h01`–`h05`, `h08`), which is also
+> their filename under [`figures/w4/`](figures/w4/); each is rendered light
+> and dark. `h06` and `h07` belong to stage 5 and do not exist yet.
 
 > ### The catalogue exists, and the W3b gate applies to it — measured, not assumed.
 >
@@ -144,10 +147,26 @@ W2 §5 proved there is no single limb cutoff, so each frame uses its own:
 | 2012-03-25 | STEREO-B | **5905** |
 | 2013-03-11 | Earth | **4741** |
 
-*Finite*, not NaN. This is defect D15 a second time: a region no observer
-imaged arriving as plausible near-zero signal. Without the mask those pixels
-would have entered the threshold statistic and, where they clustered, been
-detected as objects. All three frames are kept and flagged, never dropped.
+*Finite*, not NaN — defect D15 a second time. But `h05` shows the three
+frames are **not alike**, which the counts alone hide.
+
+On **2011-10-27 the compositor wrote above-floor values across 38.7% of the
+wedge** — **16.03%** of the entire map — and they are not the near-zero noise
+W1 found: their p90 is **580.1** DN/s against **712.6** outside. Structured,
+plausible, and in a region geometry says no observer saw. On 2012-03-25 and
+2013-03-11 the same figure is **12.3%** and **12.0%**.
+
+W4 cannot tell extrapolated from real there, so it masks, and the choice is
+the conservative one in the direction that matters: W1 measured that trusting
+such pixels set those frames' thresholds **25–34% too low**, whereas masking
+costs at most a thin rim on three frames out of **2446**. All three are kept
+and flagged, never dropped.
+
+One detail `h05` makes visible and prose would not: on 2011-10-27 the
+unobserved region is **two** gaps, not one. With Earth missing, STEREO-A and
+B sit roughly 210° apart, so the union of their two hemispheres leaves a gap
+on each side. A wedge mask that assumed one contiguous region would have been
+wrong on this frame.
 
 **Per-frame QC**: **443** of **2446** frames carry a flag — **440**
 `one_object_dominates` and **3** `wedge_masked`. Flagged and kept. A frame
@@ -157,7 +176,9 @@ question for W5, which is why the flag exists instead of a cut.
 
 **Scale**: **735 872** object rows across six cells, **2446** frames, **48**
 Carrington rotations **2106**–**2153**, in **4429 s** detached with **0
-failed**.
+failed**. `h01` draws one frame with every ladder cell on it, `h02` the
+counts and total area against time with the quiet-Sun drift beneath them,
+and `h03` the area distribution per cell.
 
 ## 4. Stage 3 — the catalogue
 
@@ -195,9 +216,18 @@ its size: at the primary cell **2411** objects — **4.09%** — straddle
 Carrington 0/360. Over all six cells, **18 948** of **735 872** (**2.57%**).
 
 Those are the objects that constant padding, as chosen by Illarionov et al.
-2020, would split into two. The figure is deliberately quoted per cell,
-because the fraction rises as the floor falls: smaller objects are more
-numerous and a fixed seam cuts more of them.
+2020, would split into two.
+
+**The fraction rises *with* the area floor, not against it** — **1.99%** and
+**2.10%** at the 4 deg² floor against **4.76%**, **4.09%** and **3.43%** at
+15 deg². A higher floor keeps only the larger objects, and larger objects
+span more longitude, so more of them cross any given meridian. At the primary
+cell a straddling object's median area is **134.7** deg² against **50.2** for
+the rest, and its mean longitude extent **23.2°** against **16.9°**.
+
+So constant padding does not lose a random 4%: it **halves the largest
+regions in the catalogue and doubles their count**, which is precisely the
+population an active-longitude statistic is most sensitive to. `h04`.
 
 ## 5. The sensitivity report
 
@@ -433,7 +463,10 @@ not an identity.
   implementing, and the result reported as a **single-channel
   reimplementation** — the published 2-of-3 wavelength vote needs 195/171,
   which this project does not have.
-- **The figure set** `h01`–`h08` and `viz/w4.py`.
+- **Figures `h06`** (baseline vs the adaptive upgrade across the ladder) and
+  **`h07`** (σ_field against time). Both describe stage 5, so an empty panel
+  would imply a comparison nobody has made. `h01`–`h05` and `h08` are built,
+  in `viz/w4.py`.
 - Tracking and lineage (W5); the KMAS cross-link *into* the catalogue, the
   recurrence-linkage table and the sunspot-likelihood score (W6 — all three
   are judgements about a *track*, and there are no tracks yet); the catalogue
