@@ -21,9 +21,10 @@ butterflai2. The scientific plan is [OUTLINE.md](OUTLINE.md) — **read §3
 |---|---|
 | [OUTLINE.md](OUTLINE.md) | the science, the twelve workstreams W0–W11, and the kill criterion |
 | [docs/conventions.md](docs/conventions.md) | **normative.** Coordinates, formats, pre-registration, machine limits |
-| [docs/known_dirt.md](docs/known_dirt.md) | D1–D21: every defect that can silently corrupt a result, and its guard |
+| [docs/known_dirt.md](docs/known_dirt.md) | D1–D23: every defect that can silently corrupt a result, and its guard |
 | [docs/results/w0-scaffolding.md](docs/results/w0-scaffolding.md) | **the W0 results report**, with figures: what the scaffolding measured while being built |
 | [docs/results/w1-harvest-ingest.md](docs/results/w1-harvest-ingest.md) | **the W1 results report**: the mirror, the cube, and what the full archive turned out to contain |
+| [docs/results/w4-detection.md](docs/results/w4-detection.md) | **the W4 results report**: the catalogue, the wrap measurement, and KMAS recall |
 | `research_notes/STEREO EUV active region tracking/` | what was measured first-hand during scoping |
 
 ## Setup
@@ -119,7 +120,9 @@ stereo_butterflai/
   geometry/ kernels ephemeris emission seams png_markers           (W2)
   photometry/ clv efficiency condition decompose gate              (W3)
   photometry/quantile_eps.py  the brightness-dependent epsilon        (W3b)
-  detect/ baseline                                       (W3 provisional, W4)
+  detect/ baseline attributes qc                         (W3 provisional, W4)
+  catalog/schema.py          the detection table, validated ON WRITE   (W4)
+  crosslink/ kmas_reference benchmark    KMAS recall; selects nothing  (W4)
   track/ crosslink/ catalog/ stats/                                (W5..W9)
 pipelines/
   check_conventions.py       print every convention for eyeball check
@@ -149,6 +152,13 @@ pipelines/
   make_w3b_figures.py        the W3b figure set
   measure_clv_by_brightness.py  is the CLV the same for quiet Sun and ARs?
                              (diagnostic; outside the hashed stage chain)
+  condition_cube_q.py        W4 stage 1: both conditioned_q cubes
+  detect_frames.py           W4 stage 2: detect, attribute, QC, shard
+  build_catalogue.py         W4 stage 3: re-hash, assemble, validate
+  benchmark_kmas.py          W4 stage 4: near-side recall (RECALL ONLY)
+  run_w4.sh                  the whole W4 chain, detachable
+  verify_w4.py               31 cross-checks against things W4 did not write
+  w4_report_numbers.py       every number in the W4 report
   make_fixtures.py           synthetic fixture (--check verifies reproducibility)
   make_real_fixture.py       reduce downloaded FITS into the committed fixture
   make_kmas_fixture.py       extract the KMAS excerpt incl. its F2 defect
@@ -159,12 +169,46 @@ data/ output/                gitignored, on /d0
 
 ## Status
 
-**W0, W1, W2, W3 and W3b are complete.** See the reports:
+**W0, W1, W2, W3 and W3b are complete, and W4 is complete through stage 4**
+(detection, the catalogue and the KMAS benchmark; the adaptive upgrade and the
+figure set are not done -- see the W4 report §10). See the reports:
 [w0-scaffolding.md](docs/results/w0-scaffolding.md),
 [w1-harvest-ingest.md](docs/results/w1-harvest-ingest.md),
 [w2-geometry.md](docs/results/w2-geometry.md),
-[w3-photometric-conditioning.md](docs/results/w3-photometric-conditioning.md)
-and [w3b-brightness-dependent-gate.md](docs/results/w3b-brightness-dependent-gate.md).
+[w3-photometric-conditioning.md](docs/results/w3-photometric-conditioning.md),
+[w3b-brightness-dependent-gate.md](docs/results/w3b-brightness-dependent-gate.md)
+and [w4-detection.md](docs/results/w4-detection.md).
+
+> ### W4 built the catalogue, and the W3b gate applies to it -- measured.
+>
+> PI decision D1 licensed hardening the provisional detector rather than
+> replacing it, so the gate's verdict would transfer *verbatim*. That is a
+> claim about objects, so `verify_w4.py` check 7 checks it against objects:
+> W4's detections against W3b's own shards, **360 (frame, cell) comparisons,
+> worst |area diff| 0.0e+00**. The rule did not change; everything around it
+> did -- the wedge mask, per-object attributes, QC, provenance, resumability.
+>
+> **735 872 detections** over 2446 frames and six cells; primary cell
+> (1.9x / 15 deg2) **59 013 objects, 24.1 per frame** against scoping's
+> independent 22 at native FITS resolution. **2411 objects (4.09%) straddle
+> Carrington 0/360** -- the wrap measurement OUTLINE calls a genuine
+> contribution. 1.6x / 4 deg2 is kept with `licensed = False`, never deleted.
+>
+> **KMAS near-side recall is 0.9265** at the primary cell over 7235 group-days
+> and is **nearly flat in emission angle (0.8837-0.9387)** -- the completeness
+> curve W9 needs. It is **recall only**: an EUV detection with no sunspot group
+> is spotless plage, not a false positive, and the 4.21:1 excess sits inside
+> the published 2-5x. It **selects nothing** (hard rule 8, decision D4).
+>
+> **KMAS and this project agree on Carrington longitude**, checked rather than
+> assumed: 99.16% of group-days fall within 90 deg of our SPICE sub-Earth
+> longitude, p99 separation 85.5 deg.
+>
+> **Next is stage 5**: the adaptive `mu + k*sigma` upgrade, pre-registered in
+> commit `c6e18a3`, which becomes primary only if it passes the same gate in
+> at least as many cells. Re-read the Hamada dataset paper first -- the
+> research note marks it partially unverified, and the reimplementation is the
+> **single-channel subset** of the published method.
 
 > ### W3b re-ran the gate with a brightness-dependent ε, and it PARTIALLY passes.
 >
@@ -334,6 +378,8 @@ python pipelines/verify_w1.py                # 44 independent cross-checks
 python pipelines/verify_w3.py                # epsilon and the gate, cross-checked
 python pipelines/verify_w3b.py               # the brightness-dependent eps, cross-checked
 python pipelines/w3_report_numbers.py        # every number in both W3 reports
+python pipelines/verify_w4.py                # 31 cross-checks incl. the W3b gate transfer
+python pipelines/w4_report_numbers.py        # every number in the W4 report
 pytest -q
 python pipelines/make_w0_figures.py --native <dir-with-one-native-frame>
 

@@ -21,6 +21,29 @@ import numpy as np
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parent.parent
+
+#: Values the W4 report quotes that are NOT W4 measurements, each with its
+#: source.  Listing them here rather than widening the regex keeps the check
+#: strict: anything not on this list must be printed by a script.
+W4_HISTORICAL = {
+    # OUTLINE section 4, measured during scoping before this code existed.
+    "22", "13",
+    # The W3b gate verdict this catalogue inherits (its report, section 5).
+    "1.60",
+    # Published EUV-to-sunspot excess: SPoCA and SMARP, OUTLINE section 7.
+    "190", "37", "6063", "51",
+    # The sibling repo's own F2 figure, quoted for comparison with our 1.07%.
+    "1.30",
+    # W3/W3b numbers reproduced here through a different code path; printed
+    # by w3_report_numbers.py, not by W4's.
+    "11.20", "4.99", "0.9302", "1.8515", "0.251", "1245", "1201",
+    # Machine constants from resources.budget_line(), printed by check 1.
+    "1007", "49.6", "50.0",
+    # The pre-registered upgrade ladder, config/project.yaml.
+    "2.5", "3.0", "3.5", "0.5",
+    # Section and defect numbers, and the hash the restart moved FROM.
+    "e016d622",
+}
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "pipelines"))
 
@@ -530,6 +553,45 @@ def main() -> int:
               "mu_to_winner" in b.columns,
               "the near side rotates at exactly the Carrington rate, so "
               "recall against longitude is confounded by construction")
+
+    # ------------------------------------------------------------------
+    say("\n13. every bolded number in the W4 report is printed by a script")
+    # ------------------------------------------------------------------
+    # The same arrangement as verify_w3 check 9, which caught six loose
+    # numbers in the W3b report.  A number the reader cannot reproduce is a
+    # number nobody can check, so the report may only bold what a committed
+    # script prints.
+    import re           # noqa: PLC0415
+    import subprocess   # noqa: PLC0415
+    rep = ROOT / "docs" / "results" / "w4-detection.md"
+    if not rep.exists():
+        say("   (the W4 report does not exist yet)")
+    else:
+        corpus = "\n".join(SAID)
+        for src in (ROOT / "pipelines" / "w4_report_numbers.py",):
+            if src.exists():
+                corpus += subprocess.run([sys.executable, str(src)],
+                                         capture_output=True,
+                                         text=True).stdout
+        # Dates are not claims; thousands separators in prose are the report's
+        # own typography and must be compared without them.
+        text = re.sub(r"\d{4}-\d{2}-\d{2}", " ", rep.read_text())
+        corpus_n = corpus.replace("\u202f", "").replace(",", "")
+        quoted = set()
+        for m in re.finditer(r"\*\*([^*]+)\*\*", text):
+            chunk = m.group(1).replace("\u202f", "").replace(",", "")
+            for t in re.findall(r"\d+\.\d+|\d{3,}", chunk):
+                quoted.add(t)
+        missing = sorted(t for t in quoted
+                         if t not in corpus_n and t not in W4_HISTORICAL)
+        say(f"   {len(quoted)} distinct bolded numbers; "
+            f"{len(quoted) - len(missing)} printed by a committed script")
+        if missing:
+            say(f"   not printed: {missing}")
+        check("every bolded number in w4-detection.md is printed by a script",
+              not missing, f"{len(missing)} missing" if missing else "")
+        say(f"   {len(W4_HISTORICAL)} further values are history or come from "
+            f"the literature, and are listed with their source in this script")
 
     say(f"\n{len(OK)} checks passed, {len(BAD)} failed")
     for b in BAD:

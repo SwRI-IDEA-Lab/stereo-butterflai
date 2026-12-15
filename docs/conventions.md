@@ -451,3 +451,65 @@ so the true floor is wider and the pre-registered statistic **errs toward
 killing Headline B**. `gate_statistic` also returns `sigma_empirical`, scored
 against the rotation-to-rotation scatter, which absorbs that correlation.
 Report both; decide on `sigma_poisson`. Never substitute the looser one.
+
+## 9. Detection and the catalogue (W4)
+
+### The ladder is restricted, and the restriction lives in the product
+
+W3b's gate passed 5 of 6 cells. The PI licensed the **restricted** ladder:
+1.6×/15, 1.9×/4, 1.9×/15, 2.2×/4, 2.2×/15 deg². **1.6× / 4 deg² is excluded**
+(1.60σ against a pre-registered 1.0σ).
+
+The excluded cell is **detected and kept**, written with `licensed = False`.
+It is not deleted: deleting it would make the restriction invisible in the
+product and unauditable in W8. No statistic may default to it, and
+`catalog/schema.py` refuses a table whose `licensed` column disagrees with
+the pre-registered ladder.
+
+**The primary cell is 1.9× / 15 deg², baseline detector, parity ε**, fixed in
+config before any per-cell number was looked at. `primary` must select
+exactly one (rung, floor, detector, split).
+
+### The catalogue is validated on write
+
+Validating on read is the wrong end: a catalogue that is wrong on disk has
+already been copied, cited and tracked by the time anyone reads it strictly.
+
+### A stage keys on the sections THAT STAGE reads — the stage, not the workstream
+
+Hard rule 12, stated at the granularity defect D23 showed it needs. The
+conditioned cubes key on `work_hash_q()` because they read only photometry;
+detection and the benchmark key on `work_hash_w4()` because they read the
+ladder. Editing the ladder must not rebuild a cube.
+
+### What KMAS may and may not be used for
+
+**Recall, yes. Precision, never.** A KMAS sunspot group is a region that was
+definitely there, so asking whether the detector found it has a right answer.
+An EUV 304 Å detection with **no** KMAS group is spotless plage, **not** a
+false positive. No precision number may be computed from the benchmark or
+derived from its outputs, and the EUV-to-sunspot ratio is quoted only with
+the published 2–5× beside it.
+
+**It selects nothing** (hard rule 8). The operating point is pre-registered by
+gate margin before any recall number exists. Low recall is a measured property
+for W9's selection function to carry, never grounds to re-pick a cell. The
+benchmark reads the **cube**, not the catalogue, and a test fails if any
+catalogue-writing module names the KMAS config key.
+
+**Recall is reported against emission angle to the winning observer**, never
+against distance from the sub-Earth point and never against longitude: the
+near side rotates in Carrington longitude at exactly the Carrington rate —
+hazard H1's period — so that axis is confounded by construction.
+
+**Near-side-ness comes from our own geometry** (`grid.L0`, W2's ephemeris),
+never from KMAS's `dist_center`, which spans 0–177 and cannot be an on-disk
+angle. **Matching keys on (epoch, lon, lat), never on `group_id`**, which
+defect D6 corrupts.
+
+### Containment means containment
+
+A group is recovered if it falls **inside** an object's footprint, tested
+against the label map. Not a bounding box — a box is not a footprint. Not a
+radius, and never a nearest-object fallback, which would turn containment
+into proximity: the rule OUTLINE §6(a) explicitly rejected.
