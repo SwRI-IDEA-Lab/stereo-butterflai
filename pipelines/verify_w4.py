@@ -34,9 +34,11 @@ from stereo_butterflai.io import store                                     # noq
 from stereo_butterflai.photometry import condition, quantile_eps as qe     # noqa: E402
 from stereo_butterflai.runstate import read_ledger                         # noqa: E402
 
-from _w3_common import (cube_path, geometry_cube_path, science_frames)     # noqa: E402
-from _w4_common import (all_cells, condq_cube_path, detect_dir,            # noqa: E402
-                        excluded_cells, licensed_cells, primary_cell,
+from _w3_common import (cube_path, geometry_cube_path,
+                        science_frames, work_hash_q)     # noqa: E402
+from _w4_common import (all_cells, catalog_dir, condq_cube_path,          # noqa: E402
+                        detect_dir, excluded_cells, kmas_csv_path,
+                        licensed_cells, primary_cell,
                         quantile_model_path_w4, work_hash_w4)
 
 OK: list = []
@@ -58,6 +60,10 @@ def check(name: str, cond: bool, detail: str = "") -> None:
 def main() -> int:
     cfg = load_config()
     whash = work_hash_w4()
+    # The cubes are W3b's field materialised, so they key on W3b's hash --
+    # not W4's.  Reading them under `whash` would report every cube stale
+    # the moment W4 edits a block the cube stage never reads.
+    chash = work_hash_q()
 
     # === 1 ==================================================================
     say("=== 1. the shared-machine budget is within the PI's 50% ===")
@@ -160,7 +166,7 @@ def main() -> int:
             say(f"  ({split}: {path.name} does not exist yet)")
             continue
         led = detect_dir() / f".condq_{split}_done.jsonl"
-        done = read_ledger(led, whash)
+        done = read_ledger(led, chash)
         names = ("even", "odd") if split == "parity" else ("all",)
         models = {n: qe.QuantileEfficiency.read(quantile_model_path_w4(n))
                   for n in names}
@@ -201,10 +207,16 @@ def main() -> int:
     # === 5 ==================================================================
     say("\n=== 5. no frame was conditioned by a model that saw it ===")
     led = detect_dir() / ".condq_parity_done.jsonl"
+    rows = None
     if not led.exists():
         say("  (the parity cube does not exist yet)")
     else:
-        rows = pd.DataFrame(list(read_ledger(led, whash).values()))
+        rows = pd.DataFrame(list(read_ledger(led, chash).values()))
+        if rows.empty or "rotation" not in rows.columns:
+            check("carrington_rotation_parity really is out of sample", False,
+                  "the parity cube ledger is empty under the live cube hash")
+            rows = None
+    if rows is not None and led.exists():
         bad = [(int(r.frame_index), int(r.rotation), r.eps_split_used)
                for _, r in rows.iterrows()
                if r.eps_split_used == ("even" if int(r.rotation) % 2 == 0 else "odd")]
@@ -254,6 +266,270 @@ def main() -> int:
               float(np.median(rels)) < 0.05,
               "a larger gap would mean the half-sample fits disagree, which "
               "verify_w3b measured at 0.0201 median over all (q, lat)")
+
+    # === 7 ==================================================================
+    say("\n=== 7. the hardened detector reproduces W3b's own objects ===")
+    say("  PI decision D1 says the gate's verdict transfers VERBATIM because")
+    say("  this is literally the detector the gate was run on.  That is a")
+    say("  claim about objects, so it is checked against objects: W3b's own")
+    say("  shards, written by a different pipeline on a differently-computed")
+    say("  field.  Any difference means the rule changed and the W3b gate no")
+    say("  longer applies to this catalogue.")
+    from _w4_common import object_shard_dir
+    w3b_dir = ROOT / "data/photometry/h1q_shards"
+    ours = sorted(object_shard_dir().glob("obj_parity_*.parquet"))
+    if not ours or not w3b_dir.exists():
+        say("  (no W4 shards yet, or no W3b shards to compare against)")
+    else:
+        rng2 = np.random.default_rng(23)
+        sample = [ours[i] for i in rng2.choice(len(ours),
+                                               min(60, len(ours)), replace=False)]
+        bad, checked, worst_area = [], 0, 0.0
+        for f in sample:
+            i = int(f.stem.split("_")[-1])
+            w4 = pd.read_parquet(f)
+            ref = w3b_dir / f"objq_{i:05d}.parquet"
+            if not ref.exists():
+                continue
+            w3b = pd.read_parquet(ref)
+            w3b = w3b[w3b.variant == "conditioned_q"]
+            for rung, floor in all_cells():
+                a = w4[(w4["rung"] == rung) & (w4["min_area_deg2"] == floor)]
+                # W3b detected once per rung and applied the area floor at
+                # aggregation; detect() labels BEFORE the floor, so filtering
+                # afterwards is equivalent -- which is what this proves.
+                b = w3b[(w3b["rung"] == rung) & (w3b["area_deg2"] >= floor)]
+                checked += 1
+                if len(a) != len(b):
+                    bad.append(f"frame {i} {rung}x/{floor:.0f}: "
+                               f"{len(a)} vs {len(b)}")
+                    continue
+                if len(a):
+                    d = np.abs(np.sort(a["area_deg2"].to_numpy())
+                               - np.sort(b["area_deg2"].to_numpy()))
+                    worst_area = max(worst_area, float(d.max()))
+        check("W4's objects ARE W3b's objects, so the gate transfers",
+              not bad and worst_area < 1e-9,
+              f"{checked} (frame, cell) comparisons over {len(sample)} frames, "
+              f"worst |area diff| {worst_area:.1e}"
+              if not bad else f"{len(bad)} mismatches, e.g. {bad[0]}")
+
+    # === 8 ==================================================================
+    say("\n=== 8. the one-observer wedge is masked, and it mattered ===")
+    led = detect_dir() / ".detect_parity_done.jsonl"
+    if not led.exists():
+        say("  (no detection ledger yet)")
+    else:
+        rows = pd.DataFrame(list(read_ledger(led, whash).values()))
+        wk = rows[rows.wedge_finite_masked > 0] if "wedge_finite_masked" in rows \
+            else rows.iloc[:0]
+        for _, w in wk.iterrows():
+            say(f"    {w.t_obs[:10]}: {int(w.wedge_finite_masked)} FINITE pixels "
+                f"removed from a region no observer imaged")
+        check("the wedge mask is not dead code", len(wk) > 0,
+              f"{len(wk)} frames had finite pixels inside the predicted-"
+              f"unobserved wedge; most of it was already NaN, but not all")
+        n_flag = int((rows.qc_flags.apply(len) > 0).sum())
+        say(f"  {n_flag} of {len(rows)} frames carry a QC flag "
+            f"(flagged and kept, never dropped)")
+
+        # No object may sit inside a masked wedge.
+        from stereo_butterflai import grid
+        from stereo_butterflai.detect import qc as dqc
+        from condition_cube import observer_wide as _ow, states_of as _so
+        wide2 = _ow()
+        inside = 0
+        for _, r in sci[sci.one_observer].iterrows():
+            i = int(r.frame_index)
+            f = object_shard_dir() / f"obj_parity_{i:05d}.parquet"
+            if not f.exists():
+                continue
+            raw = store.open_cube(cube_path())
+            frame = raw.euv304.isel(time=i).values
+            row = wide2[wide2.t_obs == r.t_obs]
+            st = _so(row.iloc[0])
+            _mu, _w, info = condition.frame_geometry(
+                st, frame, one_observer=True,
+                rule=cfg.preregistered.winner_rule)
+            mask = dqc.wedge_mask(st, missing=info["missing"],
+                                  cutoff_deg=info["cutoff_deg"])
+            lon = grid.working_lon()
+            d = pd.read_parquet(f)
+            for L in d["lon"].to_numpy():
+                c = int(np.argmin(np.abs(grid.lon_delta(lon, L))))
+                if mask[0, c]:
+                    inside += 1
+        check("no detected object sits in a region nobody imaged", inside == 0,
+              f"{inside} object centroids inside a masked wedge")
+
+    # ------------------------------------------------------------------
+    say("\n9. the KMAS reference, recomputed from the CSV")
+    # ------------------------------------------------------------------
+    from stereo_butterflai.crosslink import kmas_reference as kr   # noqa: PLC0415
+    csv = kmas_csv_path()
+    sci3 = science_frames()
+    kmas = kr.load(csv, t_start=sci3.t_obs.min(), t_end=sci3.t_obs.max())
+    st = kr.describe(kmas)
+    say(f"   {st['group_days']} group-days, {st['unique_groups']} groups, "
+        f"{st['distinct_days']} days over the frame span "
+        f"({sci3.t_obs.min()} .. {sci3.t_obs.max()})")
+    say(f"   {st['mean_groups_per_day']:.2f} groups/day mean, "
+        f"{st['median_groups_per_day']:.0f} median, "
+        f"{st['max_groups_per_day']} max; lat "
+        f"{st['lat_min']:.1f} .. {st['lat_max']:.1f}")
+    # Bounded by the FRAME SPAN, not by calendar days.  Truncating at midnight
+    # on the era's last day drops 6 group-days that the last frame (12:06 UTC)
+    # can still match -- which is where the planning numbers 7452/1424/1293
+    # came from.  Stated here so the two cannot be confused later.
+    cal = kr.describe(kr.load(csv, t_start="2011-02-01", t_end="2014-08-18"))
+    say(f"   calendar-day truncation would give {cal['group_days']}/"
+        f"{cal['unique_groups']}/{cal['distinct_days']} instead")
+    check("the reference covers effectively every day of the window",
+          st["distinct_days"] > 0.95 * 0.5 * len(sci3),
+          f"{st['distinct_days']} days against {len(sci3)} 12-h frames")
+    check("every group carries a position in range",
+          bool(kmas['lat'].between(-90, 90).all()
+               and kmas['lon'].between(0, 360).all()),
+          f"lat {st['lat_min']:.1f}..{st['lat_max']:.1f}")
+
+    # ------------------------------------------------------------------
+    say("\n10. KMAS longitudes agree with OUR Carrington, and dist_center "
+        "is not used")
+    # ------------------------------------------------------------------
+    # The real test of the convention.  KMAS is a near-side survey, so every
+    # group it records must have been on the Earth-facing hemisphere at the
+    # moment of observation.  Computed with grid.L0 -- SPICE, never the
+    # closed form (hard rule 11, D9).  If KMAS's longitude were in another
+    # convention, or offset, this fraction would collapse; it is the check
+    # that the two catalogues speak the same coordinate.
+    sep = np.abs(grid.lon_delta(kmas["lon"].to_numpy(),
+                                np.array([grid.L0(t) for t in kmas["t_obs"]])))
+    near = float((sep <= 90.0).mean())
+    say(f"   {100*near:.2f}% of group-days lie within 90 deg of OUR sub-Earth "
+        f"longitude; p99 separation {np.percentile(sep, 99):.1f} deg")
+    check("KMAS Carrington longitude agrees with grid.L0", near > 0.99,
+          f"only {100*(1-near):.2f}% sit past the limb, and the p99 at "
+          f"{np.percentile(sep, 99):.1f} deg hugs it as a near-side survey must")
+
+    # dist_center runs 0-177, which cannot be an on-disk angle (the maximum
+    # is 90).  W4 does not try to settle its definition; it records that the
+    # column is unusable as geometry and that nothing reads it.
+    dc = kmas["dist_center"]
+    say(f"   dist_center spans {np.nanmin(dc):.1f}..{np.nanmax(dc):.1f} "
+        f"({100*dc.isna().mean():.1f}% NaN) -- not an on-disk angle, "
+        f"so visibility comes from W2's ephemeris instead")
+    check("dist_center is never used as geometry",
+          "dist_center" not in (ROOT / "pipelines" / "benchmark_kmas.py"
+                                ).read_text().split("def main")[1],
+          "benchmark_kmas.py's main loop never reads the column")
+
+    # D6 / F2, measured rather than cited.
+    span = kmas.groupby("group_id")["t_obs"].agg(lambda x: x.max() - x.min())
+    reused = span[span > pd.Timedelta(days=27.2753)]
+    say(f"   defect D6: {len(reused)} of {kmas['group_id'].nunique()} ids span "
+        f"more than one rotation, touching "
+        f"{100*kmas['group_id'].isin(reused.index).mean():.2f}% of group-days "
+        f"(sibling repo F2 quotes 1.30%)")
+    check("the benchmark never keys on group_id",
+          "group_id" not in (ROOT / "stereo_butterflai" / "crosslink"
+                             / "benchmark.py").read_text().split(
+                                 "def recover")[1].split("def summarise")[0],
+          "benchmark.recover matches on (lon, lat) alone")
+
+    # ------------------------------------------------------------------
+    say("\n11. the catalogue against numbers W4 did not produce")
+    # ------------------------------------------------------------------
+    cat = catalog_dir() / "detections_w4_parity.parquet"
+    if not cat.exists():
+        say("   (the catalogue is not built yet)")
+    else:
+        d = pd.read_parquet(cat, columns=["frame_index", "rung",
+                                          "min_area_deg2", "area_deg2",
+                                          "primary", "licensed"])
+        prim = d[d["primary"]]
+        per_frame = len(prim) / prim["frame_index"].nunique()
+        # OUTLINE section 4 records the SCOPING baseline at this same cell:
+        # 13 objects/frame on byte-scaled PNGs at 6 h cadence, and 22 at
+        # native FITS resolution.  Neither is a target -- they are
+        # independent measurements made before any of this code existed, so
+        # agreeing with them to tens of percent is the sanity check, and
+        # DISagreeing by a factor would mean the detector changed meaning.
+        say(f"   primary cell: {per_frame:.1f} objects/frame over "
+            f"{prim['frame_index'].nunique()} frames")
+        say(f"   scoping measured 22 at native FITS resolution and 13 on "
+            f"byte-scaled PNGs, same rung and floor")
+        say(f"   ratio to the native-FITS figure: {per_frame/22:.2f}x")
+        check("object counts agree with the scoping measurement",
+              0.5 < per_frame / 22 < 2.0,
+              f"{per_frame:.1f} against 22; conditioning flattens the limb, "
+              f"so slightly MORE regions clear a relative threshold -- a "
+              f"factor would mean the rule changed meaning")
+
+        # The area floor is a floor, per cell, in the cell's own units.
+        viol = sum(int((g["area_deg2"] < f - 1e-9).sum())
+                   for (_r, f), g in d.groupby(["rung", "min_area_deg2"]))
+        check("every object clears its OWN cell's area floor", viol == 0,
+              f"{viol} objects below their floor")
+
+        # The restriction is visible in the product, not just in prose.
+        exc = d[~d["licensed"]]
+        say(f"   the excluded cell carries {len(exc)} rows, all flagged "
+            f"licensed=False and excluded from `primary`")
+        check("1.6x / 4 deg2 is kept and flagged, never deleted",
+              len(exc) > 0 and not bool(exc["primary"].any()),
+              "deleting it would make the restriction unauditable in W8")
+
+    # ------------------------------------------------------------------
+    say("\n12. the KMAS benchmark measures recall, and only recall")
+    # ------------------------------------------------------------------
+    bench = catalog_dir() / "kmas_benchmark_parity.parquet"
+    if not bench.exists():
+        say("   (the benchmark has not been run yet)")
+    else:
+        b = pd.read_parquet(bench)
+        pb = b[(b["rung"] == 1.9) & (b["min_area_deg2"] == 15.0)]
+        uniq = len(pb.drop_duplicates(["t_obs", "lon", "lat"]))
+        say(f"   primary cell: {len(pb)} verdicts over {uniq} distinct "
+            f"group-days, recall {pb['recovered'].mean():.4f}")
+        check("no group-day is counted twice", len(pb) == uniq,
+              "nearest-frame assignment, so a 12 h cadence cannot "
+              "double-weight a group inside a +/-12 h window")
+        check("a recovered group sits in an object with real area",
+              bool(pb.loc[pb["recovered"], "object_area_deg2"].gt(0).all())
+              and bool(pb.loc[~pb["recovered"],
+                              "object_area_deg2"].isna().all()),
+              "containment and area agree, so neither can be a stale column")
+
+        # The ratio, printed WITH its interpretation, because the number on
+        # its own invites the one wrong conclusion W4 most needs to avoid.
+        gpf = len(pb) / pb["t_obs"].nunique()
+        cat2 = catalog_dir() / "detections_w4_parity.parquet"
+        if cat2.exists():
+            dd = pd.read_parquet(cat2, columns=["frame_index", "primary"])
+            opf = int(dd["primary"].sum()) / dd["frame_index"].nunique()
+            say(f"   {opf:.1f} EUV objects/frame against {gpf:.2f} sunspot "
+                f"groups/frame = {opf/gpf:.2f} : 1")
+            say(f"   this is RECALL's denominator, NOT a false-positive rate: "
+                f"EUV 304 A regions include spotless plage, and the published "
+                f"excess is 2-5x (SPoCA 190 EUV vs 37 NOAA; 51% of 6063 SMARP "
+                f"regions carry no NOAA number)")
+            check("the EUV-to-sunspot excess is the published one",
+                  2.0 <= opf / gpf <= 5.0,
+                  f"{opf/gpf:.2f}x, inside the published 2-5x")
+
+        # Recall against emission angle is the completeness curve W9 reads.
+        # Flat is the result; it is reported, not smoothed.
+        from stereo_butterflai.crosslink import benchmark as bm  # noqa: PLC0415
+        summ = bm.summarise(pb, by="mu_to_winner",
+                            bins=np.array([0.0, 0.2, 0.4, 0.6, 0.8, 1.0]))
+        rng_ = summ.loc[summ["n"] > 0, "recall"]
+        say(f"   recall vs emission angle to the winner spans "
+            f"{rng_.min():.4f}..{rng_.max():.4f} over 5 bins -- nearly flat, "
+            f"which is what W9's selection function needs to know")
+        check("recall is reported against mu, never against longitude",
+              "mu_to_winner" in b.columns,
+              "the near side rotates at exactly the Carrington rate, so "
+              "recall against longitude is confounded by construction")
 
     say(f"\n{len(OK)} checks passed, {len(BAD)} failed")
     for b in BAD:

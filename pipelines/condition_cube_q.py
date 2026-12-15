@@ -61,9 +61,9 @@ from stereo_butterflai.provenance import build_manifest, write_manifest    # noq
 from stereo_butterflai.runstate import append_ledger, read_ledger          # noqa: E402
 
 from _w3_common import (cube_path, frames_path, geometry_cube_path,        # noqa: E402
-                        science_frames)
+                        science_frames, work_hash_q)
 from _w4_common import (PREFIX, condq_cube_path, detect_dir,               # noqa: E402
-                        quantile_model_path_w4, work_hash_w4)
+                        quantile_model_path_w4)
 from condition_cube import observer_wide, states_of                        # noqa: E402
 
 STAGE = "condq"
@@ -134,7 +134,13 @@ def main() -> int:
         runner.apply_nice()
 
     cfg = load_config()
-    whash = work_hash_w4()
+    # KEYED ON W3b's OWN HASH, NOT W4's.  This cube is a materialisation of
+    # `conditioned_frame_q` and nothing else: it does not read the ladder,
+    # the area floors, the KMAS path or anything else in `detect:`.  Keying
+    # it on DETECT_SECTIONS would declare it stale every time a later
+    # workstream edits a block this stage never looks at -- which is the
+    # exact fault hard rule 12 exists to prevent, one level further in.
+    whash = work_hash_q()
     print(f"W4 stage 1: conditioning with the brightness-dependent epsilon")
     print(f"  split      {a.split}"
           f"{'  (PRIMARY -- the field the W3b gate scored)' if a.split == 'parity' else '  (robustness variant)'}")

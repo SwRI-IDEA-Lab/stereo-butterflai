@@ -130,15 +130,24 @@ def test_detect_sections_do_not_depend_on_the_epsilon_fit():
 def test_w4_pipelines_do_not_choose_their_own_work_hash():
     """W2 section 8: writer and reader computed the hash separately and drifted.
 
-    One function, in ``_w4_common``.  A call site that computes its own is the
-    bug this guard exists for, so the guard reads the call sites.
+    Each stage uses ONE shared, named hash function -- never ``section_hash``
+    inline.  Which one it uses is a separate question, settled per stage by
+    what that stage actually reads (hard rule 12) and pinned by
+    ``test_the_cube_stage_keys_on_w3b_s_hash_not_w4_s``: the cube stage takes
+    W3b's, detection takes W4's.  This guard is about the shape of the call,
+    not about which hash, because over-specifying it here once forced the
+    cube stage onto the wrong one.
     """
-    for name in ("condition_cube_q.py",):
-        src = (ROOT / "pipelines" / name).read_text()
-        assert "work_hash_w4()" in src, name
+    for name in ("condition_cube_q.py", "detect_frames.py",
+                 "build_catalogue.py", "benchmark_kmas.py"):
+        path = ROOT / "pipelines" / name
+        if not path.exists():
+            continue
+        src = path.read_text()
+        assert ("work_hash_w4()" in src) or ("work_hash_q()" in src), name
         assert "section_hash(" not in src, (
-            f"{name} computes its own section hash instead of using "
-            "_w4_common.work_hash_w4()")
+            f"{name} computes its own section hash instead of calling a "
+            "shared one")
 
 
 # ------------------------------------------------------------- conditioning
@@ -249,3 +258,195 @@ def test_the_threshold_is_a_multiple_of_the_fields_own_level():
     assert measured != pytest.approx(1.9), (
         "a conditioned field whose median is 0.78 must not be thresholded as "
         "though its quiet Sun were 1.0 (D17)")
+
+
+# ------------------------------------------------------- object attributes
+
+def _blob(rows, cols, nlat=None, nlon=None, value=5.0):
+    nlat = nlat or grid.WORKING_NLAT
+    nlon = nlon or grid.WORKING_NLON
+    f = np.ones((nlat, nlon))
+    f[np.ix_(rows, cols)] = value
+    return f
+
+
+def test_a_seam_straddling_object_reports_a_circular_extent():
+    """An object across 0/360 has no meaningful lon_min.
+
+    The bounding box is reported as a start longitude plus an extent, read
+    circularly, so it stays meaningful for the objects the whole wrap
+    machinery exists to keep whole.
+    """
+    from stereo_butterflai.detect import attributes
+
+    nlat, nlon = grid.WORKING_NLAT, grid.WORKING_NLON
+    mid = nlat // 2
+    rows = list(range(mid - 4, mid + 4))
+    cols = list(range(nlon - 5, nlon)) + list(range(0, 5))
+    field = _blob(rows, cols)
+
+    labels, areas = baseline.detect(field, 2.0, 1.0)
+    assert len(areas) == 1
+    att = attributes.measure(labels, areas, contrast=field,
+                             mu=np.full((nlat, nlon), 0.9),
+                             winner=np.ones((nlat, nlon), dtype="uint8"))
+    assert bool(att["straddles_seam"][0]) is True
+    # 10 occupied columns at 0.4 deg/px
+    assert att["lon_extent_deg"][0] == pytest.approx(10 * 360.0 / nlon, rel=1e-6)
+    # it starts in the 350s, not at 0
+    assert att["lon_start"][0] > 300.0
+
+
+def test_an_ordinary_object_does_not_claim_to_straddle():
+    from stereo_butterflai.detect import attributes
+
+    nlat, nlon = grid.WORKING_NLAT, grid.WORKING_NLON
+    mid = nlat // 2
+    field = _blob(list(range(mid - 4, mid + 4)), list(range(400, 410)))
+    labels, areas = baseline.detect(field, 2.0, 1.0)
+    att = attributes.measure(labels, areas, contrast=field,
+                             mu=np.full((nlat, nlon), 0.9),
+                             winner=np.ones((nlat, nlon), dtype="uint8"))
+    assert bool(att["straddles_seam"][0]) is False
+    assert att["lon_extent_deg"][0] == pytest.approx(10 * 360.0 / nlon, rel=1e-6)
+
+
+def test_attributes_carry_the_geometry_w6_and_w9_need():
+    """mu and winner at the centroid, and the epsilon-extrapolated fraction.
+
+    W6 mitigation 1: condition on emission angle to the WINNING observer, not
+    on distance from the sub-Earth point.  That is carried per object so a
+    later workstream cannot get it backwards from a centroid and a guess.
+    """
+    from stereo_butterflai.detect import attributes
+
+    nlat, nlon = grid.WORKING_NLAT, grid.WORKING_NLON
+    mid = nlat // 2
+    field = _blob(list(range(mid - 4, mid + 4)), list(range(400, 410)))
+    mu = np.full((nlat, nlon), np.nan)
+    mu[:, 395:415] = 0.42
+    winner = np.full((nlat, nlon), 2, dtype="uint8")
+    extrap = np.zeros((nlat, nlon), dtype=bool)
+    extrap[:, 400:405] = True
+
+    labels, areas = baseline.detect(field, 2.0, 1.0)
+    att = attributes.measure(labels, areas, contrast=field, mu=mu,
+                             winner=winner, eps_extrapolated=extrap,
+                             coverage=np.ones((nlat, nlon), dtype="uint8"))
+    assert att["mu_centroid"][0] == pytest.approx(0.42)
+    assert att["winner_centroid"][0] == 2
+    assert att["eps_extrapolated_frac"][0] == pytest.approx(0.5)
+    assert att["coverage_frac"][0] == pytest.approx(1.0)
+    assert att["peak_contrast"][0] == pytest.approx(5.0)
+    assert set(attributes.COLUMNS) <= set(att)
+
+
+# --------------------------------------------------------------------- QC
+
+def test_the_wedge_mask_removes_finite_pixels_and_says_how_many():
+    """The count is the measurement that justifies the mask.
+
+    Measured on the parity cube, 22.8% of the 2011-10-27 wedge was still
+    FINITE after _mask_low -- pixels in a region no observer imaged, which a
+    detector would otherwise happily find objects in.
+    """
+    from stereo_butterflai.detect import qc
+
+    nlat, nlon = grid.WORKING_NLAT, grid.WORKING_NLON
+    field = np.full((nlat, nlon), 1.0)
+    field[:, :100] = np.nan                 # already no-data
+    mask = np.zeros((nlat, nlon), dtype=bool)
+    mask[:, :150] = True                    # the predicted-unobserved wedge
+    out, killed = qc.apply_wedge(field, mask)
+    assert killed == nlat * 50, "only the FINITE pixels count as removed"
+    assert np.all(np.isnan(out[:, :150]))
+    assert np.all(np.isfinite(out[:, 150:]))
+
+
+def test_qc_flags_a_frame_and_never_drops_it():
+    from stereo_butterflai.detect import qc
+
+    limits = {"min_objects_per_frame": 1, "max_objects_per_frame": 300,
+              "max_largest_object_fraction": 0.35}
+    # four equal objects: the largest is 25% of the area, under the 0.35 limit
+    assert qc.frame_qc([10.0, 10.0, 10.0, 10.0], limits) == []
+    # three objects where one is 39% of the area IS flagged, correctly
+    assert qc.frame_qc([10.0, 12.0, 9.0], limits) == ["one_object_dominates"]
+    assert "too_few_objects" in qc.frame_qc([], limits)
+    assert "too_many_objects" in qc.frame_qc([1.0] * 301, limits)
+    assert "one_object_dominates" in qc.frame_qc([100.0, 1.0], limits)
+    assert "wedge_masked" in qc.frame_qc([10.0], limits, wedge_masked=True)
+    assert set(qc.frame_qc([100.0, 1.0], limits)) <= set(qc.QC_FLAGS)
+
+
+def test_the_area_floor_is_applied_after_labelling():
+    """Why W4's per-cell detection equals W3b's detect-then-filter.
+
+    ``detect`` labels the thresholded field and only then drops objects below
+    the floor, so the set of objects at floor 15 is exactly the objects at
+    floor 4 with area >= 15.  That equivalence is what lets W4 reproduce
+    W3b's counts, and therefore what lets the gate's verdict transfer.
+    """
+    nlat, nlon = grid.WORKING_NLAT, grid.WORKING_NLON
+    mid = nlat // 2
+    field = np.ones((nlat, nlon))
+    field[mid - 10:mid + 10, 200:240] = 5.0        # big
+    field[mid - 2:mid + 2, 500:504] = 5.0          # small
+
+    _, big = baseline.detect(field, 2.0, 15.0)
+    _, small = baseline.detect(field, 2.0, 1.0)
+    assert sorted(big) == sorted(a for a in small if a >= 15.0)
+    assert len(small) > len(big), "the control must find more, or this is vacuous"
+
+
+def test_the_cube_stage_keys_on_w3b_s_hash_not_w4_s():
+    """A stage's ledger keys on the sections THAT STAGE reads (hard rule 12).
+
+    `condition_cube_q.py` materialises `conditioned_frame_q` and nothing
+    else: it never reads the ladder, the area floors or the KMAS path.
+    Keying it on DETECT_SECTIONS made every cube go stale the moment W4
+    edited a block the stage does not look at -- the same fault the rule
+    exists to prevent, one level further in.  Caught by verify_w4 check 4
+    reporting "0 of 2446 conditioned"; pinned here so it cannot come back.
+    """
+    import ast
+    import pathlib
+
+    src = (pathlib.Path(__file__).resolve().parents[1]
+           / "pipelines" / "condition_cube_q.py").read_text()
+    tree = ast.parse(src)
+    called = {n.func.id for n in ast.walk(tree)
+              if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
+    assert "work_hash_q" in called, "the cube stage must key on W3b's hash"
+    assert "work_hash_w4" not in called, (
+        "the cube stage must not key on the detection hash")
+
+
+def test_the_detection_stage_does_key_on_w4_s_hash():
+    """The converse, so the first test cannot be satisfied by deleting both.
+
+    Detection DOES read the ladder and the floors, so a ladder edit must
+    make its shards stale.
+    """
+    import ast
+    import pathlib
+
+    src = (pathlib.Path(__file__).resolve().parents[1]
+           / "pipelines" / "detect_frames.py").read_text()
+    called = {n.func.id for n in ast.walk(ast.parse(src))
+              if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
+    assert "work_hash_w4" in called
+
+
+def test_the_catalogue_goes_where_the_config_says():
+    """`paths.catalog` has named this directory since W0.  Hard-coding
+    `data_root/catalog` put the headline deliverable somewhere the config
+    did not point at -- two paths that can drift, which is the same fault
+    `references.kmas_csv` exists to avoid."""
+    import sys
+    import pathlib
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]
+                           / "pipelines"))
+    import _w4_common as w4
+    from stereo_butterflai.config import load_config
+    assert w4.catalog_dir() == load_config().path("catalog")

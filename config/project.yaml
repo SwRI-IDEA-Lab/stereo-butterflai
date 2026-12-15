@@ -229,10 +229,16 @@ paths:
   logs:      output/logs
 
 references:
+  # The KMAS near-side sunspot reference, read-only, produced by the sibling
+  # repo sunspot-homogenization.  Its sha256 goes in the benchmark manifest.
+  # Its findings F1/F5 are our D8/D7 and its F2 is our D6 (group_id reused for
+  # physically distinct groups), which W4's benchmark is immune to by keying
+  # on (epoch, lon, lat).  THE ONLY COPY OF THIS PATH.
   kmas_csv: /d0/amunozj/git_repos/sunspot-homogenization/output/groups/kmas/kmas_12_final_all_1954-2026.csv
 
 # ---------------------------------------------------------------- resources
-# SHARED MACHINE.  Never exceed 2/3 of any resource -- CPU, RAM or GPU.
+# SHARED MACHINE.  Never exceed 50% of any resource -- CPU or RAM -- and never
+# spend the recorded GPU ceiling of 2 (this project uses no GPU at all).
 # Enforced by stereo_butterflai/resources.py; nothing calls os.cpu_count().
 resources:
   # PI instruction, W4: at most 50% of CPU and RAM, and at most 2 GPUs.
@@ -480,7 +486,8 @@ detect:
     max_objects_per_frame: 300
     max_largest_object_fraction: 0.35
 
-  # The external reference, read-only.  Produced by the sibling repo; its
-  # sha256 goes in the benchmark manifest.  Its findings F1/F5 are our D8/D7
-  # and its F2 is our D6 (group_id reused for physically distinct groups).
-  kmas_csv: /d0/amunozj/git_repos/sunspot-homogenization/output/groups/kmas/kmas_12_final_all_1954-2026.csv
+  # The external reference lives in `references:`, which already had it and
+  # which pipelines/make_kmas_fixture.py already reads.  A second copy here
+  # would be two paths that can drift, so DETECT_SECTIONS names the dotted
+  # leaf `references.kmas_csv` instead: edit the path and this stage goes
+  # stale, which is the behaviour a duplicate would have silently lost.

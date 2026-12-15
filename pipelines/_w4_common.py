@@ -48,7 +48,14 @@ def detect_dir() -> Path:
 
 
 def catalog_dir() -> Path:
-    d = load_config().path("data_root") / "catalog"
+    """Where the catalogue lands: ``paths.catalog``, and nowhere else.
+
+    The config has named this directory since W0.  Hard-coding
+    ``data_root/catalog`` here instead would put the project's headline
+    deliverable somewhere the config does not point at -- the same
+    two-paths-that-drift fault that `references.kmas_csv` exists to avoid.
+    """
+    d = load_config().path("catalog")
     d.mkdir(parents=True, exist_ok=True)
     return d
 
@@ -83,7 +90,7 @@ def quantile_model_path_w4(split: str) -> Path:
 
 def kmas_csv_path() -> Path:
     """The external sunspot reference.  Read-only, never modified."""
-    return Path(load_config().detect["kmas_csv"])
+    return Path(load_config().references["kmas_csv"])
 
 
 # ------------------------------------------------- the pre-registered ladder

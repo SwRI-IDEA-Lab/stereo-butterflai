@@ -100,6 +100,35 @@ def working_lon() -> np.ndarray:
     return (cols + (BLOCK - 1) / 2) * NATIVE_D
 
 
+# ------------------------------------------------------- world -> pixel index
+
+def lon_index(lon):
+    """Working-grid column holding Carrington longitude ``lon``, deg.
+
+    Here rather than in a caller because hard rule 1 says coordinates live in
+    one module.  A benchmark or cross-link that rolls its own
+    ``int(lon / 0.4)`` is off by half a cell against ``working_lon()``, which
+    is centre-based -- small enough to survive review and large enough to
+    move a containment test at an object's edge.
+
+    Wraps, so 359.9 and -0.1 both land in the last column rather than
+    falling off the end.
+    """
+    col = np.floor(wrap_lon(lon) / WORKING_D).astype(np.int64)
+    return np.clip(col, 0, WORKING_NLON - 1)
+
+
+def lat_index(lat):
+    """Working-grid row holding latitude ``lat``, deg.
+
+    Clipped, not wrapped: latitude does not wrap, and a value outside
+    +/-90 is a bug in the caller rather than a coordinate to fold.
+    """
+    first = working_lat()[0] - WORKING_D / 2.0           # lower edge, -90.05
+    row = np.floor((np.asarray(lat, dtype=float) - first) / WORKING_D)
+    return np.clip(row.astype(np.int64), 0, WORKING_NLAT - 1)
+
+
 # ----------------------------------------------------------------- wrap-aware
 
 def wrap_lon(lon):

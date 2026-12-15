@@ -182,6 +182,7 @@ PHOTOMETRY_Q_SECTIONS = PHOTOMETRY_SECTIONS + (
 #: ``preregistered`` is named leaf by leaf, never as a block (hard rule 12).
 DETECT_SECTIONS = (
     "detect", "grid",
+    "references.kmas_csv",
     "preregistered.threshold_ladder",
     "preregistered.min_area_deg2",
     "preregistered.low_signal_floor",
