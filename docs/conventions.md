@@ -312,11 +312,78 @@ So each stage declares the sections it depends on, and
 
 | stage | sections |
 |---|---|
-| ingest (W1) | `archive`, `grid`, `preregistered` |
+| ingest (W1) | `archive`, `grid`, `preregistered.low_signal_floor` |
 | geometry (W2) | `geometry`, `grid` |
+| photometry (W3) | `photometry`, `geometry`, `grid`, and seven `preregistered` leaves |
+
+A section may be a whole block or a **single dotted leaf**, as ingest's entry
+shows. W3 forced this: `preregistered:` is where every workstream adds its own
+pre-registered constants, so a stage naming the whole block goes stale every
+time a *later* workstream registers anything — exactly the failure the split
+was built to prevent, one level down. Ingest in fact reads one value from that
+block, `low_signal_floor` (hard rule 10), so it names that value.
+
+`section_hash` nests each leaf under its own block, so a leaf spec and a
+whole-block spec can never collide, and it **raises** on an unknown section, an
+unknown leaf, or a spec that names both a block and one of its leaves. Narrow
+a stage's sections to what it reads; do not name a block for convenience.
 
 Both hashes go into every manifest. Provenance answers *what was the entire
 config*; the section hash answers *is this work still valid*. The ledger
 itself lives in [`runstate.py`](../stereo_butterflai/runstate.py), shared by
 every stage, because a second copy of a resume mechanism is a second place for
 "already done" to drift.
+
+
+## 7. Photometric conditioning (W3)
+
+### Thresholds are multiples of the field's own quiet-Sun level
+
+Hard rule 2 says a threshold is a multiple of a per-frame quiet-Sun statistic.
+That **policy** transfers from the raw field to the conditioned one; the
+**level does not**. Because ε is normalised to 1 at disk centre, the
+conditioned contrast has a band median of ≈0.78 over |lat| ≤ 50, not 1.0. Every
+threshold is therefore computed from the field's own per-frame band median —
+`detect.baseline.threshold_level(..., reference=None)` — for raw and
+conditioned fields alike. Never hard-code 1.0 for a conditioned field (defect
+D17).
+
+### ε is normalised at μ = 1, fitted by NNLS, and never extrapolated downward
+
+- **ε ≡ 1 at μ = 1**, exactly, on every latitude band. This is a convention
+  chosen so the threshold policy carries over, not a physical claim.
+- **Non-negative least squares**, on the basis `ε = c(1 + Σ aₖ(1 − μ)ᵏ)`. Every
+  basis function is non-negative, so ε is monotone in μ and bounded below by 1
+  **by construction**. An unconstrained fit was non-monotone in 8 of 12 bands
+  and dipped to 0.874, inventing a darkening near disk centre out of an
+  extrapolation.
+- **The fit is capped, not the data.** Each band is fitted only where the stack
+  is well sampled, held **flat** below that edge, and every pixel conditioned
+  by the flat extension carries `eps_extrapolated`. No hard μ floor is applied
+  anywhere in the primary analysis: the region a floor would cut is locked to
+  the observers and rotates at the Carrington rate, which is hazard H1's
+  morphology as a hard aperture (W3 report §6).
+
+### The AFT coefficient is only defined for an AFT-form fit
+
+`efficiency.aft_a()` raises unless the model was fitted as `ε = 1 + a(1 − μ)`.
+For any higher-order model the first coefficient is the slope at disk centre —
+a different quantity, and on this product a flatteringly wrong one (defect
+D18). Use `slope_at_disk_centre()` when that is what is meant.
+
+### The low-signal floor is in DN/s
+
+`preregistered.low_signal_floor` is a threshold on raw intensity. A derived
+dimensionless field has already had the no-data question answered upstream:
+`conditioned_frame()` propagates NaN from `_mask_low`, so the mask is
+**carried, not recomputed**. Applying the floor to a contrast deletes almost
+all of it (defect D16).
+
+### The three one-observer frames get their own geometry
+
+W2's geometry cube computes μ and `winner` from all three observers on every
+frame. On the three frames where an observer is absent, that μ is the angle to
+an observer that was not looking. Any statistic that conditions those frames
+must recompute μ from the observers that were actually there
+(`condition.frame_geometry`), and mask the predicted-unobserved wedge with that
+frame's **own** measured limb cutoff — there is no single cutoff (W2 §5).

@@ -21,7 +21,7 @@ butterflai2. The scientific plan is [OUTLINE.md](OUTLINE.md) — **read §3
 |---|---|
 | [OUTLINE.md](OUTLINE.md) | the science, the twelve workstreams W0–W11, and the kill criterion |
 | [docs/conventions.md](docs/conventions.md) | **normative.** Coordinates, formats, pre-registration, machine limits |
-| [docs/known_dirt.md](docs/known_dirt.md) | D1–D15: every defect that can silently corrupt a result, and its guard |
+| [docs/known_dirt.md](docs/known_dirt.md) | D1–D20: every defect that can silently corrupt a result, and its guard |
 | [docs/results/w0-scaffolding.md](docs/results/w0-scaffolding.md) | **the W0 results report**, with figures: what the scaffolding measured while being built |
 | [docs/results/w1-harvest-ingest.md](docs/results/w1-harvest-ingest.md) | **the W1 results report**: the mirror, the cube, and what the full archive turned out to contain |
 | `research_notes/STEREO EUV active region tracking/` | what was measured first-hand during scoping |
@@ -82,7 +82,22 @@ These are not style preferences. Each one has a defect behind it.
     whole-file hash is the provenance record and goes in every manifest; a
     stage's ledger keys on the sections that stage actually reads, so an
     unrelated config edit in a later workstream cannot declare a finished
-    product stale. One ledger implementation, in `runstate.py`.
+    product stale. One ledger implementation, in `runstate.py`.  A section may be a **dotted leaf**
+    (`preregistered.low_signal_floor`), and for `preregistered:` it must be:
+    that block is where every workstream registers its own constants, so a
+    stage naming the whole block goes stale every time a *later* workstream
+    adds one.
+13. **The low-signal floor is in DN/s. Never apply it to a dimensionless
+    field.** `C = I / (quiet_sun · eps)` is of order 1; the floor is 10 DN/s.
+    Applying it to a contrast deletes ~96% of it (D16). A derived field has
+    already had the no-data question answered upstream — `conditioned_frame()`
+    propagates NaN from `_mask_low`, so the mask is **carried, not recomputed**.
+14. **A threshold rung is a multiple of the field's own quiet-Sun level, and
+    that level is not 1.0 for the conditioned field.** ε is normalised at disk
+    centre, so the conditioned band median is ≈0.78. Always pass
+    `reference=None` to `detect.baseline.threshold_level` and let it measure
+    the field per frame. The pre-registered **policy** transfers; the number
+    does not (D17).
 
 ## Layout
 
@@ -99,7 +114,9 @@ stereo_butterflai/
   harvest/ index mirror runner qc cadence ingest                    (W1)
   runstate.py                the shared resume ledger (fsync'd JSONL)
   geometry/ kernels ephemeris emission seams png_markers           (W2)
-  photometry/ detect/ track/ crosslink/ catalog/ stats/            (W3..W9)
+  photometry/ clv efficiency condition decompose gate              (W3)
+  detect/ baseline                                       (W3 provisional, W4)
+  track/ crosslink/ catalog/ stats/                                (W5..W9)
 pipelines/
   check_conventions.py       print every convention for eyeball check
   harvest_fits.py            W1 stage 1: mirror the archive (--detach/--status)
@@ -114,6 +131,16 @@ pipelines/
   run_w2.sh                  the whole W2 chain, detachable
   make_w2_figures.py         the W2 figure set
   verify_w2.py               cross-check the geometry against Horizons and pixels
+  measure_clv.py             W3 stage 1: the (mu, lat, observer) tracer stack
+  fit_efficiency.py          W3 stage 2: fit epsilon, per-observer, per-rotation
+  condition_cube.py          W3 stage 3: the conditioned contrast cube
+  test_h1.py                 W3 stage 4: THE GATE
+  run_w3.sh                  the whole W3 chain, detachable
+  make_w3_figures.py         the W3 figure set
+  verify_w3.py               cross-check epsilon and the gate against unfitted data
+  w3_report_numbers.py       every number in the W3 report
+  measure_clv_by_brightness.py  is the CLV the same for quiet Sun and ARs?
+                             (diagnostic; outside the hashed stage chain)
   make_fixtures.py           synthetic fixture (--check verifies reproducibility)
   make_real_fixture.py       reduce downloaded FITS into the committed fixture
   make_kmas_fixture.py       extract the KMAS excerpt incl. its F2 defect
@@ -124,13 +151,38 @@ data/ output/                gitignored, on /d0
 
 ## Status
 
-**W0 (scaffolding), W1 (harvest and ingest) and W2 (geometry) are complete** —
-see the reports, [w0-scaffolding.md](docs/results/w0-scaffolding.md),
-[w1-harvest-ingest.md](docs/results/w1-harvest-ingest.md) and
-[w2-geometry.md](docs/results/w2-geometry.md). **W3 (photometric conditioning)
-is next, and it is the project's one gate**: measure the centre-to-limb curve
-against the emission angles W2 now supplies, re-derive hazard H1 on the FITS,
-and decide whether Headline B survives.
+**W0, W1, W2 and W3 are complete.** See the reports:
+[w0-scaffolding.md](docs/results/w0-scaffolding.md),
+[w1-harvest-ingest.md](docs/results/w1-harvest-ingest.md),
+[w2-geometry.md](docs/results/w2-geometry.md) and
+[w3-photometric-conditioning.md](docs/results/w3-photometric-conditioning.md).
+
+> ### W3 ran the gate, and the gate did not pass.
+>
+> **Headline B (active longitudes) does not survive as pre-registered.** The
+> criterion — the observer-locked modulation in stacked object counts must be
+> ≤ 1.0σ of that stack's Poisson floor — **fails in 18 of 18 cells**: every
+> field (raw, conditioned, conditioned with a μ floor), every rung of the
+> ladder, both area floors. The closest is the **raw** field at 2.2× / 15 deg²,
+> at **1.14σ**.
+>
+> **Hazard H1 is confirmed, not refuted.** On the FITS, over 3.6 years, against
+> W2's true emission angles, the observer-locked term is m = 3 dominated at
+> **25.24** — against scoping's **24.4** on byte-scaled PNGs over a 50-day
+> block. Two independent measurements, 3% apart.
+>
+> **What failed is the correction, and W3 measured why (defect D20).** The
+> 304 Å centre-to-limb curve **depends on brightness and reverses sign**: the
+> limb/centre ratio runs 1.496 (p10, quiet Sun) → 0.881 (p99, AR cores) at
+> |lat| < 15, and 1.291 → 0.603 at |lat| < 50. ε is fitted on the quiet Sun and
+> applied to every pixel, so conditioning **over-corrects active regions** and
+> makes the object-space systematic *worse* at every rung (m = 3 share
+> 0.035–0.079 → 0.074–0.196) even while it improves brightness-space statistics
+> (m = 3: 25.24 → 13.31). Any future conditioning must be brightness-dependent.
+>
+> **The next step is a PI decision, not a coding task** (OUTLINE §6): re-scope
+> to Headline A alone, or pre-register a brightness-dependent ε and re-run the
+> gate. **Do not start W4 against Headline B without that decision.**
 
 W0 delivered: repo layout, the `stereo-bfly` env, the hashed config with the
 pre-registered ladder and rotation laws, the grid/reduce/store/resources/
@@ -153,7 +205,7 @@ table, the detached-run machinery, and three findings:
   sub-floor, in one place every statistic routes through.
 - **One frame does lose an observer honestly** (D14, as NaN). Three of 2446
   science frames are affected in total; all three are flagged, none dropped.
-  **W3 and W9 must say what they do with them.**
+  W3 settled what to do with them: mask the wedge, keep the frame.
 
 Not done in W1, deliberately: SPICE and the D9 `L0` discrepancy (W2), the PNG
 mirror and decode (W2 for the ephemeris cross-check, W8 for the burned-in NOAA
@@ -186,6 +238,33 @@ seam measurement, and these findings:
   at 304 Å (seam/control gradient ratio 0.814); the bound comes from the
   de-tilted stack over 400 frames.
 
+W3 delivered: the CLV stack, the ε model, the conditioned cube, the gate, and
+beyond the verdict above:
+
+- **A measured 304 Å quiet-Sun centre-to-limb curve** — a deliverable in its
+  own right, since no fitted one usable for completeness correction exists.
+  In the AFT form, **a = 0.683** at the equator rising to **0.962** at
+  |lat| 57.5, against the one published value **0.36**. The AFT form fits this
+  product poorly (rms 0.02895 against 0.00690 for a cubic), so that is a
+  comparison, not a replacement.
+- **ε must be fitted by NNLS and never extrapolated downward.** An
+  unconstrained cubic was non-monotone in 8 of 12 bands and dipped to 0.874,
+  inventing a darkening near disk centre out of an extrapolation.
+- **The CLV *shape* does not drift**, at 1.3σ over 48 rotations, even though
+  the *level* does (D4/H2).
+- **The inter-instrument spread is 3.64%** at disk centre (D5) — measured,
+  reported, deliberately **not** applied.
+- **A hard μ floor would have reintroduced H1 as a hard aperture**: the cut is
+  flat in the Carrington frame (m = 3 amplitude/mean 0.002) but three-lobed in
+  the observer frame (**0.704**), rotating at the Carrington rate. No floor is
+  applied; the fit is capped instead, and flat-extended pixels are flagged.
+- Four of W3's own defects, all "wrong but plausible" numbers, are D16–D19.
+
+Not done in W3, deliberately: a brightness-dependent ε (not pre-registered —
+see the verdict above), the 195/284 channels, the KMAS cross-link (W6), and the
+null itself (W9). The detector in `detect/baseline.py` is **provisional**: it
+sizes a systematic, it does not build a catalogue.
+
 ## Verification
 
 ```bash
@@ -196,6 +275,8 @@ grep -rn "cpu_count()" stereo_butterflai/ pipelines/
 python pipelines/check_conventions.py
 python pipelines/make_fixtures.py --check
 python pipelines/verify_w1.py                # 44 independent cross-checks
+python pipelines/verify_w3.py                # epsilon and the gate, cross-checked
+python pipelines/w3_report_numbers.py        # every number in the W3 report
 pytest -q
 python pipelines/make_w0_figures.py --native <dir-with-one-native-frame>
 
