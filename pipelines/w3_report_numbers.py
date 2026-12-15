@@ -32,9 +32,9 @@ from stereo_butterflai.photometry import decompose                   # noqa: E40
 from stereo_butterflai.photometry import efficiency                 # noqa: E402
 from stereo_butterflai.photometry.efficiency import EfficiencyModel  # noqa: E402
 
-from _w3_common import (conditioned_cube_path, efficiency_path,      # noqa: E402
-                        photometry_dir, science_frames, stack_path,
-                        work_hash, work_hash_q)
+from _w3_common import (conditioned_cube_path, cube_path,            # noqa: E402
+                        efficiency_path, photometry_dir, science_frames,
+                        stack_path, work_hash, work_hash_q)
 from condition_cube import observer_wide, states_of                  # noqa: E402
 
 # The one published 304 A centre-to-limb coefficient: the AFT pipeline's
@@ -459,6 +459,25 @@ def main() -> int:
     head("13. W3 and W3b: what each stage actually processed")
     print("  frames carrying a ledger row under the stage's CURRENT work hash,")
     print("  which is the only count that means 'this product is up to date'.")
+    # The ingest ledger lives beside the cube, not under data/photometry, and
+    # keys on INGEST_SECTIONS.  It is printed here because the W3 report makes
+    # a claim about it: that the re-ingest it once listed as outstanding ran.
+    _cube = cube_path()
+    ing = _cube.parent / (_cube.name + ".ingest_done.jsonl")
+    if ing.exists():
+        ih = section_hash(cfg.raw, INGEST_SECTIONS)
+        n = ok = 0
+        for line in ing.read_text().splitlines():
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            n += 1
+            if row.get("ok") and row.get("work_hash") == ih:
+                ok += 1
+        print(f"  ingest           {ok} frames current  ({n} ledger rows, "
+              f"hash {ih[:8]})")
+
     for stage, ledger, wh in (
             ("clv_stack      ", ".clv_done.jsonl", work_hash()),
             ("conditioned    ", ".condition_done.jsonl", work_hash()),

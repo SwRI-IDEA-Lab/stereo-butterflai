@@ -21,7 +21,7 @@ butterflai2. The scientific plan is [OUTLINE.md](OUTLINE.md) — **read §3
 |---|---|
 | [OUTLINE.md](OUTLINE.md) | the science, the twelve workstreams W0–W11, and the kill criterion |
 | [docs/conventions.md](docs/conventions.md) | **normative.** Coordinates, formats, pre-registration, machine limits |
-| [docs/known_dirt.md](docs/known_dirt.md) | D1–D20: every defect that can silently corrupt a result, and its guard |
+| [docs/known_dirt.md](docs/known_dirt.md) | D1–D21: every defect that can silently corrupt a result, and its guard |
 | [docs/results/w0-scaffolding.md](docs/results/w0-scaffolding.md) | **the W0 results report**, with figures: what the scaffolding measured while being built |
 | [docs/results/w1-harvest-ingest.md](docs/results/w1-harvest-ingest.md) | **the W1 results report**: the mirror, the cube, and what the full archive turned out to contain |
 | `research_notes/STEREO EUV active region tracking/` | what was measured first-hand during scoping |

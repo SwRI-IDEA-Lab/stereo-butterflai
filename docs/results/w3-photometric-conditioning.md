@@ -481,10 +481,11 @@ look *more* consistent with the literature than it is.
   the null itself (W9).
 - **The missing 2014-08-19 → 2014-10-04 FITS** (defect D13) remain the PI's
   call, unchanged by W3.
-- **One re-ingest is outstanding.** Narrowing `INGEST_SECTIONS` to the single
-  `preregistered` leaf ingest actually reads changed the ingest section hash
-  once, from `2d8190c9…` to `20866adf…`. The cube's contents are unaffected;
-  only its ledger key is stale. The fix makes ingest permanently immune to
+- ~~**One re-ingest is outstanding.**~~ **Done, after this report was first
+  written.** Narrowing `INGEST_SECTIONS` to the single `preregistered` leaf
+  ingest actually reads changed the ingest section hash once, from
+  `2d8190c9…` to `20866adf…`; the cube's contents were unaffected, only its
+  ledger key was stale. The re-ingest has since been run and **all 2928 frames
+  now carry `20866adf…`**. The fix makes ingest permanently immune to
   `preregistered` additions in W4 and later — the same price W2 paid for the
-  same class of fix — but the re-ingest of 2928 frames (~142 s) has not been
-  run, because it rewrites a product.
+  same class of fix.

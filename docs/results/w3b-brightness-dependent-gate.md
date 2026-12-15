@@ -335,6 +335,6 @@ GPU import. Load average 15 on 64 cores, inside the 2/3 cap.
 - **Per-observer conditioning.** Still measured, still not applied (W3
   decision D4). The 3.64% inter-instrument spread is unchanged by W3b.
 - **The 195/284 channels, the KMAS cross-link (W6), and the null itself (W9).**
-- **The outstanding re-ingest** noted at the end of the W3 report is still
-  outstanding; W3b did not touch the ingest section hash
-  (`20866adf…`, unchanged in every W3b manifest).
+- **Nothing in the ingest.** The re-ingest the W3 report listed as outstanding
+  has since been run; all 2928 frames carry `20866adf…`, which is also what
+  every W3b manifest records. W3b did not touch the ingest section hash.
