@@ -14,47 +14,21 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-from scipy import ndimage
 
 from stereo_butterflai import grid, resources
+from stereo_butterflai.detect import baseline
 from stereo_butterflai.config import load_config
 from stereo_butterflai.io import store
 
 BAND = np.abs(grid.working_lat()) <= 60.0
 
 
-def _detect(frame: np.ndarray, thr_mult: float, min_area: float,
-            absolute: float | None = None):
-    """Baseline detector: relative threshold, morphology, wrap-safe components.
-
-    ``absolute`` overrides the per-frame quiet-Sun reference with a fixed DN/s
-    level, so the two threshold policies can be compared through the SAME
-    pipeline rather than through two different ones.
-    """
-    quiet = np.nanmedian(frame[BAND])
-    level = absolute if absolute is not None else thr_mult * quiet
-    mask = np.nan_to_num(frame, nan=0.0) > level
-
-    # Double FIRST, then morphology, then label, then undouble.  Morphology on
-    # the single-period array erodes the lon 0/360 boundary and disconnects a
-    # seam-straddling object before labelling can see it -- see
-    # grid.double_longitude.
-    se = np.ones((3, 3))
-    doubled = grid.double_longitude(mask)
-    doubled = ndimage.binary_opening(ndimage.binary_closing(doubled, se), se)
-    labels = grid.undouble_labels(ndimage.label(doubled)[0], grid.WORKING_NLON)
-
-    w = grid.cell_area_deg2(grid.working_lat())[:, None]
-    keep, areas = [], {}
-    for lab in range(1, labels.max() + 1):
-        a = float(np.sum(np.where(labels == lab, w, 0.0)))
-        if a >= min_area:
-            keep.append(lab)
-            areas[lab] = a
-    out = np.zeros_like(labels)
-    for new, lab in enumerate(keep, start=1):
-        out[labels == lab] = new
-    return out, [areas[l] for l in keep]
+# The detector itself now lives in stereo_butterflai.detect.baseline -- this
+# test is where its wrap behaviour was first proved (defect D12), and it must
+# keep proving it against the PROMOTED code rather than a private copy.  Two
+# copies of "what counts as an object" is two places for object identity to
+# drift, in a project whose whole subject is object identity.
+_detect = baseline.detect
 
 
 def test_end_to_end(tmp_path, synthetic):

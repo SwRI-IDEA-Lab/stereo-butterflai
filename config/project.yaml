@@ -144,6 +144,68 @@ geometry:
   seam_lat_limit: 45.0
   seam_half_width_deg: 12.0    # window either side of a predicted seam
 
+# ---------------------------------------------------------------- photometry
+# W3.  The centre-to-limb curve, the efficiency field, and the H1 gate.
+#
+# WHY THE STACK AND NOT THE FRAME.  Measured while planning on 120 science
+# frames: a PER-FRAME CLV estimate using the median is non-monotone and changes
+# sign between frames (one reads 1.03 -> 0.90 across mu, another 0.86 -> 1.38),
+# because each mu bin is a geometric locus that at a given instant samples
+# specific longitudes -- and real activity sits at specific longitudes.  In the
+# 120-frame stack the three observers' curves agree to 2-4% where per-frame they
+# disagree by 10-40%.  So epsilon is fitted on a long-baseline stack, never per
+# frame, and the quiet-Sun tracer is a LOW PERCENTILE, never the median: the
+# median is AR-contaminated at exactly the mu values that matter.
+photometry:
+  # The quiet-Sun tracer.  p10 is the primary; the others ride along in the
+  # stack as robustness variants and are never the fitted quantity.
+  tracer_percentile:    10
+  tracer_variants:      [25, 50]
+
+  mu_bins:   {lo: 0.0, hi: 1.0, width: 0.025}
+  lat_bins:  {lo: 0.0, hi: 60.0, width: 5.0}   # |lat|, within grid.analysis_lat_limit
+
+  # A (mu, |lat|, winner) cell enters the FIT only if it is this well sampled.
+  # This is what sets the fit-domain edge -- the lowest mu the stack actually
+  # supports -- rather than an edge chosen by eye.  Below the edge epsilon is
+  # held FLAT and the pixels are flagged; see preregistered.clv_extrapolation.
+  #
+  # min_frames is the binding constraint and the one that matters: which frames
+  # populate a low-mu cell is set by the observer configuration, which drifts
+  # across the window, so a cell held up by a handful of frames is a cell held
+  # up by one epoch of the solar cycle.  min_pixels is a TOTAL summed over
+  # frames (~500 px x 100 frames), a floor against bins that are merely thin.
+  min_pixels_per_bin:   50000
+  min_frames_per_bin:   100
+
+  # Model selection, so "which model" is a rule and not a judgement call: take
+  # the LOWEST-ORDER model in model_family whose fractional residual rms is
+  # within this tolerance of the best model's.  Both models' numbers are
+  # reported either way, so the choice stays auditable.
+  model_select_tol:     0.10
+
+  # Longitude bins for the gate statistic (5 deg).  The gate measures detected
+  # object counts per longitude per Carrington rotation, so this sets the
+  # resolution at which a spurious modulation is looked for.
+  gate_lon_bins:        72
+
+  # The CLV model families, tried in order, stopping at the simplest that
+  # leaves unstructured residuals.  'aft' is I(mu) = I_c [1 + a (1 - mu)],
+  # latitude-resolved -- the form of the only published 304 number (a = 0.36,
+  # AFT pipeline), so the comparison is direct.
+  model_family:         [aft, poly3]
+
+  # The observer-locked / Carrington-fixed decomposition (hazard H1).
+  decompose_lat_limit:  50.0      # the scoping statistic's band, for continuity
+  decompose_max_mode:   8         # report |FFT| for m = 1..this
+  decompose_iterations: 200       # alternating least squares
+
+# Planning probe, reproduced at full scale by pipelines/measure_clv.py: the
+# stacked p10 of I/quiet_sun at |lat| <= 15 runs 0.567 at mu ~ 0.97 to 0.947 at
+# mu ~ 0.22 -- a monotone LIMB BRIGHTENING of ~1.67x, implying a ~ 0.89 against
+# the published 0.36.  At |lat| 45-60 the curve is flatter (ratio ~1.23), which
+# is why epsilon needs latitude and not mu alone.
+
 # ---------------------------------------------------------------- storage
 storage:
   working_format: zarr          # zarr v3, one chunk per frame
@@ -206,3 +268,51 @@ preregistered:
   rotation_laws: [howard, snodgrass, allen, rigid]
   reference_rotation: howard    # Howard et al. (1990), small magnetic features
   rotation_frame: sidereal
+
+  # ----------------------------------------------------------------- W3
+  # PRE-REGISTERED BEFORE THE GATE IS RUN.  These four entries are the whole
+  # reason this block is hashed: they must be committed before
+  # pipelines/test_h1.py is first executed, so the config hash in the W3
+  # manifest is evidence that the criterion was not chosen after seeing the
+  # answer.
+
+  # THE GATE (hazard H1 / OUTLINE section 6, the kill criterion).  Take the
+  # conditioned detection efficiency as a function of longitude in each
+  # Carrington rotation, collapse to its observer-locked component, and stack
+  # over the ~48 rotations.  The gate PASSES if the spurious longitude
+  # modulation that component induces in expected object counts is below this
+  # many Poisson sigma of that same stack -- i.e. the systematic cannot, on its
+  # own, manufacture a detection at the significance W9 will later test at.
+  # Reported at EVERY rung of threshold_ladder and both min_area_deg2 floors; a
+  # systematic that passes at one rung has not passed.
+  gate_max_sigma: 1.0
+
+  # Normalisation of the efficiency field: epsilon == 1 at mu == 1.  This is
+  # what makes threshold_ladder transfer VERBATIM onto the conditioned
+  # contrast, so conditioning does not quietly re-register the thresholds.
+  eps_unit_at_mu: 1.0
+
+  # The CLV fit is NEVER extrapolated.  Below the fit-domain edge (set by
+  # photometry.min_pixels_per_bin / min_frames_per_bin, empirically mu ~ 0.3)
+  # epsilon is held FLAT at its edge value and every pixel so conditioned
+  # carries an `eps_extrapolated` flag in the conditioned cube, so W9 can
+  # weight or exclude them without W3 having destroyed them.
+  clv_extrapolation: flat
+
+  # NO HARD mu FLOOR ON THE DATA -- measured, not assumed.  A mu >= 0.3 floor
+  # masks a region that is uniform in CARRINGTON longitude when pooled over the
+  # window (2.4-3.3% per 10 deg bin against 2.8% uniform, m=3 power 0.002) but
+  # which WITHIN A SINGLE ROTATION is a hard three-lobed truncation locked to
+  # the sub-observer frame (m=3 power 0.704) -- rotating at the Carrington
+  # rate.  That is hazard H1's exact morphology converted from a smooth
+  # multiplicative field into a hard aperture, which is the failure mode this
+  # dataset exists to escape (OUTLINE section 1); it also leaves only 53% of
+  # frames longitude-complete and 0% of 2014.  So every pixel is conditioned,
+  # and the floor below is run only as a REPORTED ROBUSTNESS VARIANT.
+  mu_floor_robustness: 0.3
+
+  # W2 left the compositor's winner rule formally unsettled; the two rules
+  # differ on 0.014% of cells.  'mu' is used, and verify_w3.py confirms the
+  # gate number is unchanged under 'rho' -- a result sensitive to a 57-cell
+  # difference would be a result about the rule, not about the Sun.
+  winner_rule: mu

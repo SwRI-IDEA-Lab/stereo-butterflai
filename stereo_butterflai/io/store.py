@@ -30,7 +30,8 @@ from ..config import config_hash, load_config
 
 __all__ = ["create_cube", "open_cube", "write_frame", "to_hdf5", "from_hdf5",
            "cube_attrs", "create_geometry_cube", "write_geometry_frame",
-           "open_geometry_root"]
+           "open_geometry_root", "create_conditioned_cube",
+           "write_conditioned_frame", "open_conditioned_root"]
 
 _VAR = "euv304"
 _VALID = "valid"
@@ -286,3 +287,96 @@ def write_geometry_frame(path: str | Path, index: int, mu: np.ndarray,
         root = open_geometry_root(path)
     root[_MU][index] = mu.astype("float32")
     root[_WINNER][index] = winner.astype("uint8")
+
+
+# --------------------------------------------------------- W3 conditioning
+
+_CONTRAST = "contrast"
+_EXTRAP = "eps_extrapolated"
+
+
+def create_conditioned_cube(path: str | Path, times: Sequence[Any], *,
+                            eps_model: str = "", eps_hash: str = "",
+                            overwrite: bool = False) -> Path:
+    """Create the W3 conditioned cube: ``contrast``, ``eps_extrapolated``, ``coverage``.
+
+    Same grid, time axis and chunking as the data and geometry cubes, so W4 can
+    detect on it and W9 can weight it as plain aligned-xarray operations.
+
+    ``contrast`` is ``I / (quiet_sun(t) * epsilon(mu, lat))`` -- dimensionless,
+    ~1 in the quiet Sun at every emission angle and every epoch.  Because
+    epsilon is normalised to 1 at disk centre, THE PRE-REGISTERED LADDER
+    APPLIES TO IT VERBATIM; conditioning does not re-register the thresholds
+    that were fixed in W0 and hashed ever since.
+
+    Like the geometry cube this is a DERIVED convenience -- the efficiency
+    model is the small product of record and
+    ``photometry.condition.conditioned_frame`` reproduces any frame from it --
+    and a test asserts the stored copy is bitwise what that function returns,
+    so the two cannot drift.
+    """
+    cfg = load_config()
+    path = Path(path)
+    shape = (len(times), grid.WORKING_NLAT, grid.WORKING_NLON)
+
+    ds = xr.Dataset(
+        {
+            _CONTRAST: (("time", "lat", "lon"), np.full(shape, np.nan, dtype="float32")),
+            _EXTRAP: (("time", "lat", "lon"), np.zeros(shape, dtype=bool)),
+            _COVER: (("time", "lat", "lon"), np.zeros(shape, dtype="uint8")),
+        },
+        coords=_coords(times),
+        attrs=cube_attrs(product="W3 conditioned contrast",
+                         eps_model=eps_model, eps_section_hash=eps_hash),
+    )
+    ds[_CONTRAST].attrs.update(
+        long_name="quiet-Sun-normalised, limb-corrected 304 Angstrom contrast",
+        units="1 (quiet Sun = 1 at every emission angle and epoch)",
+        note=("I / (quiet_sun(t) * epsilon(mu, lat)).  quiet_sun removes the "
+              "401 -> 346 DN/s secular drift (defect D4 / hazard H2); epsilon "
+              "removes the observer-locked limb brightening (hazard H1), which "
+              "rotates in the Carrington frame at the Carrington rate and is "
+              "therefore the systematic that can imitate an active longitude.  "
+              "NaN where no observer sees the pixel or the frame is no-data -- "
+              "never 0 (defect D15)."),
+    )
+    ds[_EXTRAP].attrs.update(
+        long_name="epsilon was held flat here rather than fitted",
+        note=("True below the CLV fit-domain edge, where preregistered."
+              "clv_extrapolation='flat' holds epsilon at its edge value instead "
+              "of extrapolating it.  Carried per pixel so W9 can weight or "
+              "exclude these rather than W3 having destroyed them: the "
+              "worst-viewed longitude sits at mu ~ 0.012 in 2011Q1."),
+    )
+    ds[_COVER].attrs.update(
+        long_name="native pixels contributing to this working cell",
+        valid_range=[0, grid.BLOCK ** 2],
+        note="Copied from the data cube so this product is self-contained; "
+             "verify_w3.py asserts it still matches, so it cannot drift.",
+    )
+
+    chunks = tuple(cfg.storage["chunk"])
+    enc = {v: {"chunks": chunks} for v in (_CONTRAST, _EXTRAP, _COVER)}
+    ds.to_zarr(path, mode="w" if overwrite else "w-", encoding=enc, consolidated=False)
+    return path
+
+
+def open_conditioned_root(path: str | Path):
+    """A writable zarr handle to reuse across frames.  See :func:`open_geometry_root`."""
+    import zarr
+    return zarr.open_group(str(path), mode="r+")
+
+
+def write_conditioned_frame(path: str | Path, index: int, contrast: np.ndarray,
+                            extrapolated: np.ndarray, coverage: np.ndarray,
+                            root: Any = None) -> None:
+    """Write one conditioned frame in place.  Safe to call concurrently."""
+    if contrast.shape != (grid.WORKING_NLAT, grid.WORKING_NLON):
+        raise ValueError(f"contrast shape {contrast.shape} is not the working grid")
+    if extrapolated.shape != contrast.shape or coverage.shape != contrast.shape:
+        raise ValueError("contrast, extrapolated and coverage must share a shape")
+    if root is None:
+        root = open_conditioned_root(path)
+    root[_CONTRAST][index] = contrast.astype("float32")
+    root[_EXTRAP][index] = extrapolated.astype(bool)
+    root[_COVER][index] = coverage.astype("uint8")

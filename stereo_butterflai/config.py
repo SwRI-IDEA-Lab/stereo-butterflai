@@ -19,7 +19,8 @@ from typing import Any, Sequence
 import yaml
 
 __all__ = ["Config", "load_config", "config_hash", "section_hash", "repo_root",
-           "CONFIG_PATH", "INGEST_SECTIONS", "GEOMETRY_SECTIONS"]
+           "CONFIG_PATH", "INGEST_SECTIONS", "GEOMETRY_SECTIONS",
+           "PHOTOMETRY_SECTIONS"]
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CONFIG_PATH = REPO_ROOT / "config" / "project.yaml"
@@ -56,6 +57,14 @@ class Preregistered:
     rotation_laws: tuple[str, ...]
     reference_rotation: str
     rotation_frame: str
+    #: W3, pre-registered before the gate is run.  ``gate_max_sigma`` is the
+    #: kill criterion itself: the spurious observer-locked longitude modulation
+    #: in expected object counts, in Poisson sigma of the stacked counts.
+    gate_max_sigma: float
+    eps_unit_at_mu: float
+    clv_extrapolation: str
+    mu_floor_robustness: float
+    winner_rule: str
 
 
 @dataclass(frozen=True)
@@ -67,6 +76,7 @@ class Config:
     harvest: dict[str, Any]
     grid: dict[str, Any]
     geometry: dict[str, Any]
+    photometry: dict[str, Any]
     storage: dict[str, Any]
     paths: dict[str, Path]
     references: dict[str, Path]
@@ -109,10 +119,34 @@ def config_hash(raw: dict[str, Any]) -> str:
 
 
 #: Config sections the FITS -> cube ingest actually depends on.
-INGEST_SECTIONS = ("archive", "grid", "preregistered")
+#:
+#: ``preregistered.low_signal_floor`` is a LEAF, not the whole block.  Ingest
+#: reads exactly one pre-registered constant -- the D15 no-data floor, via
+#: ``io/fits_map.low_signal_floor`` -- and nothing else under that block.
+#: Keying on the whole block made W3's gate pre-registration mark all 2928
+#: ingested frames stale; see :func:`section_hash`.
+INGEST_SECTIONS = ("archive", "grid", "preregistered.low_signal_floor")
 
 #: Config sections the W2 geometry products actually depend on.
 GEOMETRY_SECTIONS = ("geometry", "grid")
+
+#: Config sections the W3 photometric products actually depend on.  The
+#: pre-registered entries are named LEAF BY LEAF: the threshold ladder, the
+#: gate criterion, the normalisation and the extrapolation rule all change what
+#: W3 computes, so changing any of them must invalidate a finished W3 product
+#: -- while the rotation laws, which only W5 reads, must not.  ``archive`` is
+#: absent, so a harvest-side edit cannot make a fitted epsilon stale.
+PHOTOMETRY_SECTIONS = (
+    "photometry", "geometry", "grid",
+    "preregistered.low_signal_floor",
+    "preregistered.threshold_ladder",
+    "preregistered.min_area_deg2",
+    "preregistered.gate_max_sigma",
+    "preregistered.eps_unit_at_mu",
+    "preregistered.clv_extrapolation",
+    "preregistered.mu_floor_robustness",
+    "preregistered.winner_rule",
+)
 
 
 def section_hash(raw: dict[str, Any], sections: Sequence[str]) -> str:
@@ -131,13 +165,40 @@ def section_hash(raw: dict[str, Any], sections: Sequence[str]) -> str:
     Provenance answers "what was the entire config"; the section hash answers
     the narrower and genuinely useful question, "is this work still valid".
 
-    Raises on an unknown section name: a silent typo here would widen the
-    ledger's idea of "done" to everything, which is the failure this guards.
+    A spec is either a whole block (``"grid"``) or a single leaf inside one
+    (``"preregistered.low_signal_floor"``).  The leaf form exists because the
+    block form was still too coarse: ``preregistered`` holds constants for
+    several stages at once, so adding W3's gate pre-registration to it marked
+    every W1-ingested frame stale although ingest reads only the D15 floor.
+    Naming leaves is the same medicine as the W1 -> W2 split, one level down.
+
+    Raises on an unknown section or leaf name, and on naming both a block and
+    one of its leaves: a silent typo here would widen or narrow the ledger's
+    idea of "done", which is the failure this guards.
     """
-    missing = [s for s in sections if s not in raw]
-    if missing:
-        raise KeyError(f"config has no section(s) {missing}; known: {sorted(raw)}")
-    sub = {s: raw[s] for s in sections}
+    sub: dict[str, Any] = {}
+    for spec in sections:
+        top, _, leaf = spec.partition(".")
+        if top not in raw:
+            raise KeyError(f"config has no section {top!r}; known: {sorted(raw)}")
+        if not leaf:
+            sub[top] = raw[top]
+            continue
+        block = raw[top]
+        if not isinstance(block, dict) or leaf not in block:
+            raise KeyError(
+                f"config section {top!r} has no key {leaf!r}; known: "
+                f"{sorted(block) if isinstance(block, dict) else type(block).__name__}"
+            )
+        # Nested under its own block, so naming a leaf and naming the whole
+        # block can never collide into the same hash.
+        sub.setdefault(top, {})
+        if not isinstance(sub[top], dict) or sub[top] is raw[top]:
+            raise KeyError(
+                f"section spec {spec!r} conflicts with a whole-block spec for "
+                f"{top!r}; name either the block or its leaves, not both"
+            )
+        sub[top][leaf] = block[leaf]
     blob = json.dumps(_canonical(sub), separators=(",", ":"), sort_keys=True)
     return hashlib.sha256(blob.encode()).hexdigest()
 
@@ -162,6 +223,7 @@ def load_config(path: str | Path | None = None, *, reload: bool = False) -> Conf
         harvest=raw["harvest"],
         grid=raw["grid"],
         geometry=raw["geometry"],
+        photometry=raw["photometry"],
         storage=raw["storage"],
         paths={k: Path(v) for k, v in raw["paths"].items()},
         references={k: Path(v) for k, v in raw["references"].items()},
@@ -173,6 +235,11 @@ def load_config(path: str | Path | None = None, *, reload: bool = False) -> Conf
             rotation_laws=tuple(pre["rotation_laws"]),
             reference_rotation=pre["reference_rotation"],
             rotation_frame=pre["rotation_frame"],
+            gate_max_sigma=float(pre["gate_max_sigma"]),
+            eps_unit_at_mu=float(pre["eps_unit_at_mu"]),
+            clv_extrapolation=str(pre["clv_extrapolation"]),
+            mu_floor_robustness=float(pre["mu_floor_robustness"]),
+            winner_rule=str(pre["winner_rule"]),
         ),
         raw=raw,
     )
@@ -266,4 +333,90 @@ def _validate(cfg: Config) -> None:
         raise ValueError(
             "geometry.seam_lat_limit must be positive and within "
             "grid.analysis_lat_limit"
+        )
+
+    # ----------------------------------------------------------- photometry
+    ph = cfg.photometry
+    mb, lb = ph["mu_bins"], ph["lat_bins"]
+    if not (0.0 <= mb["lo"] < mb["hi"] <= 1.0 and 0 < mb["width"] <= 0.1):
+        raise ValueError(
+            "photometry.mu_bins must cover a sub-range of [0, 1] in steps of "
+            "at most 0.1; mu is a cosine, not an angle"
+        )
+    if lb["hi"] > cfg.grid["analysis_lat_limit"]:
+        raise ValueError(
+            f"photometry.lat_bins.hi={lb['hi']} exceeds "
+            f"grid.analysis_lat_limit={cfg.grid['analysis_lat_limit']}: the "
+            "efficiency field may not be fitted where the science is not done"
+        )
+    if not 0 < ph["tracer_percentile"] < 50:
+        raise ValueError(
+            "photometry.tracer_percentile must be a LOW percentile in (0, 50). "
+            "The median is active-region-contaminated at exactly the mu values "
+            "that matter: measured on 120 frames, per-frame median CLV curves "
+            "are non-monotone and change sign between frames, while the p10 "
+            "stack is monotone and agrees across observers to 2-4%"
+        )
+    if ph["tracer_percentile"] in ph["tracer_variants"]:
+        raise ValueError(
+            "photometry.tracer_percentile must not be repeated in "
+            "tracer_variants; the primary and its robustness variants are "
+            "reported as different columns and must be distinguishable"
+        )
+    if float(ph["decompose_lat_limit"]) > cfg.grid["analysis_lat_limit"]:
+        raise ValueError(
+            "photometry.decompose_lat_limit exceeds grid.analysis_lat_limit"
+        )
+    if int(ph["decompose_max_mode"]) < 6:
+        raise ValueError(
+            "photometry.decompose_max_mode must be at least 6: hazard H1 is "
+            "reported as |FFT| for m = 1..6 in the scoping measurement and the "
+            "W3 number must be comparable to it"
+        )
+    if not ph["model_family"]:
+        raise ValueError("photometry.model_family is empty")
+    if not 0 < float(ph["model_select_tol"]) < 1:
+        raise ValueError("photometry.model_select_tol must lie in (0, 1)")
+    if not 8 <= int(ph["gate_lon_bins"]) <= 360:
+        raise ValueError(
+            "photometry.gate_lon_bins must lie in 8..360; it sets the "
+            "resolution at which the gate looks for a spurious longitude "
+            "modulation, and too few bins would hide one inside a bin"
+        )
+    if ph["model_family"][0] != "aft":
+        raise ValueError(
+            "photometry.model_family must start with 'aft': the only published "
+            "304 number is I(mu) = I_c [1 + 0.36 (1 - mu)], and the simplest "
+            "model tried must be the one that is directly comparable to it"
+        )
+
+    # ------------------------------------------------ W3 pre-registration
+    if p.eps_unit_at_mu != 1.0:
+        raise ValueError(
+            "preregistered.eps_unit_at_mu must be 1.0.  Normalising epsilon at "
+            "disk centre is what makes threshold_ladder transfer verbatim onto "
+            "the conditioned contrast; any other value silently re-registers "
+            "the pre-registered thresholds"
+        )
+    if p.clv_extrapolation != "flat":
+        raise ValueError(
+            "preregistered.clv_extrapolation must be 'flat': the CLV fit is "
+            "never extrapolated below the fit-domain edge.  Measured while "
+            "planning, the worst-viewed longitude sits at mu ~ 0.012 in 2011Q1, "
+            "where a fitted curve would be extrapolated across a factor of 1.7"
+        )
+    if not 0.0 < p.gate_max_sigma <= 3.0:
+        raise ValueError(
+            f"preregistered.gate_max_sigma={p.gate_max_sigma} must lie in "
+            "(0, 3].  It is the project's kill criterion in Poisson sigma; a "
+            "value above 3 would pass a systematic able to manufacture the "
+            "very detection W9 is built to test"
+        )
+    if not 0.0 <= p.mu_floor_robustness < 1.0:
+        raise ValueError("preregistered.mu_floor_robustness must lie in [0, 1)")
+    if p.winner_rule not in ("mu", "rho"):
+        raise ValueError(
+            f"preregistered.winner_rule={p.winner_rule!r} must be 'mu' or "
+            "'rho'; those are the two candidate rules geometry/emission.py "
+            "computes"
         )
