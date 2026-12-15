@@ -311,6 +311,65 @@ preregistered:
   # and the floor below is run only as a REPORTED ROBUSTNESS VARIANT.
   mu_floor_robustness: 0.3
 
+  # ---------------------------------------------------------------- W3b
+  # THE SECOND ATTEMPT AT THE GATE, pre-registered AFTER the first one failed
+  # and BEFORE the second was run.  Everything in this block was committed in
+  # one commit whose message says the first gate had already failed, so the
+  # config hash is the evidence for the order of events.
+  #
+  # Why a second attempt is legitimate at all: the first gate did not fail
+  # because the systematic is irremovable.  It failed because the correction
+  # was MISSPECIFIED, and W3 measured how -- the 304 A centre-to-limb curve
+  # depends on brightness and reverses sign (defect D20), so one quiet-Sun
+  # epsilon cannot condition an active region.  Fixing a correction whose
+  # defect has been independently measured is not the same as searching for a
+  # correction that passes.
+  #
+  # Why that is still dangerous, stated rather than hidden: this is a SECOND
+  # look at the SAME data by someone who has seen the first answer.  The three
+  # guards below exist because of that, and the headline criterion is the
+  # JOINT one -- gate_max_sigma AND signal_recovery_min together.  A correction
+  # that passes the gate by flattening everything, real signal included, is a
+  # worse outcome than the first failure, not a better one.
+  second_attempt:
+    # Guard 1.  The model is the MINIMAL extension of the one that failed:
+    # the published AFT form with its single coefficient allowed to depend on
+    # the pixel's quantile within its own (mu, lat) population.
+    #     eps(mu, lat, q) = 1 + a(lat, q) * (1 - mu)
+    # `a` may be negative, because the bright tail limb-DARKENS; it is forced
+    # NON-INCREASING in q, which is what keeps the map monotone so conditioning
+    # can never reorder two pixels.  eps == 1 at mu == 1 for every q, so
+    # eps_unit_at_mu and the threshold ladder carry over untouched.
+    # Full quantile mapping is deliberately NOT used: it would equalise the
+    # pixel distribution at every mu and so pass the gate BY CONSTRUCTION.
+    model: aft_per_quantile
+    quantiles: [2, 5, 10, 25, 50, 75, 90, 95, 98, 99.5]
+
+    # Guard 2.  Fit on one half of the Carrington rotations, score the gate on
+    # the other, and report both directions.  A correction that only flattens
+    # the rotations it was fitted on is fitting noise.
+    split_sample: carrington_rotation_parity
+
+    # Guard 3, and the one that matters.  A known Carrington-FIXED enhancement
+    # -- a synthetic active longitude -- is injected into the raw frames, and
+    # the whole chain is re-fitted ON THE INJECTED DATA, because that is what
+    # the real analysis does: the law is fitted on data that already contains
+    # the solar signal.  The injected signal must survive.
+    injection:
+      lon_deg:      123.0     # arbitrary, fixed before the run
+      sigma_lon_deg: 12.0
+      sigma_lat_deg: 20.0
+      amplitude:     0.35     # fraction of the frame's own quiet-Sun level
+    # Detected-object excess within +-2 sigma_lon of the injected longitude,
+    # as a fraction of the excess the RAW field shows at the same cell.  Below
+    # this, the correction is eating the science and the attempt FAILS however
+    # well it scores on the gate.
+    signal_recovery_min: 0.5
+
+    # The verdict is the AND of the two.  gate_max_sigma above is NOT changed
+    # for the second attempt -- it stays 1.0, exactly as first committed.
+    verdict: gate_max_sigma AND signal_recovery_min, at every rung and floor
+
   # W2 left the compositor's winner rule formally unsettled; the two rules
   # differ on 0.014% of cells.  'mu' is used, and verify_w3.py confirms the
   # gate number is unchanged under 'rho' -- a result sensitive to a 57-cell

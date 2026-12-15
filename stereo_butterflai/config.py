@@ -20,7 +20,7 @@ import yaml
 
 __all__ = ["Config", "load_config", "config_hash", "section_hash", "repo_root",
            "CONFIG_PATH", "INGEST_SECTIONS", "GEOMETRY_SECTIONS",
-           "PHOTOMETRY_SECTIONS"]
+           "PHOTOMETRY_SECTIONS", "PHOTOMETRY_Q_SECTIONS"]
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CONFIG_PATH = REPO_ROOT / "config" / "project.yaml"
@@ -65,6 +65,7 @@ class Preregistered:
     clv_extrapolation: str
     mu_floor_robustness: float
     winner_rule: str
+    second_attempt: dict
 
 
 @dataclass(frozen=True)
@@ -136,6 +137,12 @@ GEOMETRY_SECTIONS = ("geometry", "grid")
 #: W3 computes, so changing any of them must invalidate a finished W3 product
 #: -- while the rotation laws, which only W5 reads, must not.  ``archive`` is
 #: absent, so a harvest-side edit cannot make a fitted epsilon stale.
+#: W3b, the second attempt at the gate.  A SUPERSET of PHOTOMETRY_SECTIONS plus
+#: the second-attempt block, so the brightness-dependent stages resume on their
+#: own key and -- critically -- adding that block did NOT restamp any W3
+#: product: PHOTOMETRY_SECTIONS names preregistered leaves, never the block.
+PHOTOMETRY_Q_SECTIONS = None   # filled in below, once PHOTOMETRY_SECTIONS exists
+
 PHOTOMETRY_SECTIONS = (
     "photometry", "geometry", "grid",
     "preregistered.low_signal_floor",
@@ -146,6 +153,10 @@ PHOTOMETRY_SECTIONS = (
     "preregistered.clv_extrapolation",
     "preregistered.mu_floor_robustness",
     "preregistered.winner_rule",
+)
+
+PHOTOMETRY_Q_SECTIONS = PHOTOMETRY_SECTIONS + (
+    "preregistered.second_attempt",
 )
 
 
@@ -240,6 +251,7 @@ def load_config(path: str | Path | None = None, *, reload: bool = False) -> Conf
             clv_extrapolation=str(pre["clv_extrapolation"]),
             mu_floor_robustness=float(pre["mu_floor_robustness"]),
             winner_rule=str(pre["winner_rule"]),
+            second_attempt=dict(pre.get("second_attempt", {})),
         ),
         raw=raw,
     )
@@ -414,6 +426,37 @@ def _validate(cfg: Config) -> None:
         )
     if not 0.0 <= p.mu_floor_robustness < 1.0:
         raise ValueError("preregistered.mu_floor_robustness must lie in [0, 1)")
+    sa = p.second_attempt
+    if sa:
+        need = {"model", "quantiles", "split_sample", "injection",
+                "signal_recovery_min", "verdict"}
+        missing = need - set(sa)
+        if missing:
+            raise ValueError(
+                f"preregistered.second_attempt is missing {sorted(missing)}")
+        if sa["model"] != "aft_per_quantile":
+            raise ValueError(
+                f"preregistered.second_attempt.model={sa['model']!r}: only "
+                f"'aft_per_quantile' is pre-registered.  Full quantile mapping "
+                f"would equalise the pixel distribution at every mu and so "
+                f"pass the gate by construction.")
+        q = list(sa["quantiles"])
+        if len(q) < 4 or any(b <= a for a, b in zip(q, q[1:])) or q[0] <= 0 or q[-1] >= 100:
+            raise ValueError(
+                f"preregistered.second_attempt.quantiles must be strictly "
+                f"increasing inside (0, 100), got {q}")
+        r = float(sa["signal_recovery_min"])
+        if not 0.0 < r <= 1.0:
+            raise ValueError(
+                f"preregistered.second_attempt.signal_recovery_min={r} must be "
+                f"in (0, 1]")
+        inj = sa["injection"]
+        for k in ("lon_deg", "sigma_lon_deg", "sigma_lat_deg", "amplitude"):
+            if k not in inj:
+                raise ValueError(f"second_attempt.injection is missing {k!r}")
+        if not 0.0 < float(inj["amplitude"]) < 5.0:
+            raise ValueError("second_attempt.injection.amplitude out of range")
+
     if p.winner_rule not in ("mu", "rho"):
         raise ValueError(
             f"preregistered.winner_rule={p.winner_rule!r} must be 'mu' or "
