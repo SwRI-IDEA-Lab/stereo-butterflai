@@ -235,9 +235,13 @@ references:
 # SHARED MACHINE.  Never exceed 2/3 of any resource -- CPU, RAM or GPU.
 # Enforced by stereo_butterflai/resources.py; nothing calls os.cpu_count().
 resources:
-  max_workers:   40             # of 64 cores (62.5%)
-  max_memory_gb: 600            # of ~1007 GB (60%)
-  use_gpu:       false          # this project needs no GPU at all
+  # PI instruction, W4: at most 50% of CPU and RAM, and at most 2 GPUs.
+  # Tightened from 40 workers / 600 GB, which were 62.5% and 60%.
+  max_workers:   32             # of 64 cores (50.0%)
+  max_memory_gb: 500            # of ~1007 GB (49.7%)
+  use_gpu:       false          # this project needs no GPU at all (D8)
+  max_gpus:      2              # a recorded CEILING, not a permission:
+                                # use_gpu stays false and config rejects true
   nice:          10
 
 # ---------------------------------------------------------------- preregistered

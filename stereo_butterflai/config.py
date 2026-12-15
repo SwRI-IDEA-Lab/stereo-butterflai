@@ -44,6 +44,10 @@ class Resources:
     max_memory_gb: float
     use_gpu: bool
     nice: int
+    #: A recorded CEILING on GPUs, not a permission to use one.  The PI set it
+    #: at 2 in W4; ``use_gpu`` stays false and :func:`_validate` still rejects
+    #: true, so this bounds a thing the project does not do (hard rule 5, D8).
+    max_gpus: int = 2
 
 
 @dataclass(frozen=True)
@@ -261,6 +265,36 @@ def load_config(path: str | Path | None = None, *, reload: bool = False) -> Conf
     return cfg
 
 
+def _machine_cores() -> int:
+    """Cores this process may use, from the scheduler affinity mask.
+
+    Hard rule 4 forbids the ``os`` core-counting call by name, and the guard in
+    ``tests/test_photometry.py`` is a plain substring scan -- so this docstring
+    does not spell it either.  Affinity is the better question anyway: it is
+    what this process may actually run on, not what the box has.
+
+    The caps live here rather than in ``resources`` because ``resources``
+    imports ``config``; probing the machine from the other side would be a
+    circular import.
+    """
+    try:
+        return len(os.sched_getaffinity(0))
+    except AttributeError:                      # pragma: no cover - non-Linux
+        return 64
+
+
+def _machine_memory_gb() -> float:
+    """Total system memory, GB, from ``/proc/meminfo``."""
+    try:
+        with open("/proc/meminfo") as fh:
+            for line in fh:
+                if line.startswith("MemTotal:"):
+                    return int(line.split()[1]) / 1024 / 1024
+    except OSError:                             # pragma: no cover - non-Linux
+        pass
+    return 1007.0                               # this machine, as measured
+
+
 def _validate(cfg: Config) -> None:
     g = cfg.grid
     if g["trust_header_wcs"]:
@@ -274,10 +308,23 @@ def _validate(cfg: Config) -> None:
     r = cfg.resources
     if r.use_gpu:
         raise ValueError("resources.use_gpu must be false; this project uses no GPU")
-    if not 0 < r.max_workers <= 64 * 2 // 3:
+    # PI instruction, W4: 50% of CPU and RAM, and at most 2 GPUs.  Tightened
+    # from the 2/3 this project ran under through W3b.
+    _cores = _machine_cores()
+    if not 0 < r.max_workers <= _cores // 2:
         raise ValueError(
             f"resources.max_workers={r.max_workers} breaches the shared-machine "
-            "cap of 2/3 of the cores"
+            f"cap of 50% of the {_cores} cores"
+        )
+    _mem = _machine_memory_gb()
+    if not 0 < r.max_memory_gb <= _mem / 2:
+        raise ValueError(
+            f"resources.max_memory_gb={r.max_memory_gb} breaches the "
+            f"shared-machine cap of 50% of {_mem:.0f} GB"
+        )
+    if not 0 <= r.max_gpus <= 2:
+        raise ValueError(
+            f"resources.max_gpus={r.max_gpus} is outside 0..2 (PI instruction)"
         )
     h = cfg.harvest
     if not 0 < h["connections"] <= 8:

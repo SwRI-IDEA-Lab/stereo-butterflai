@@ -1,7 +1,14 @@
 """Shared-machine resource caps.
 
 THIS IS A HARD CONSTRAINT, NOT A GUIDELINE.  This machine is shared.  Nothing
-this project runs may take more than 2/3 of any resource -- CPU, RAM or GPU.
+this project runs may take more than 50% of CPU or RAM, and the GPU ceiling is
+2 -- a ceiling this project does not spend, because ``use_gpu`` is false and
+nothing in W0-W11 as scoped needs one (hard rule 5, defect D8).
+
+Tightened in W4 by PI instruction, from the 2/3 the project ran under through
+W3b.  Documented here, in ``docs/conventions.md`` section 4, in CLAUDE.md hard
+rule 4 and validated in ``config.py``: a cap that lives in one place and is
+described loosely in another is the drift this project files as a defect.
 
 Nothing in this repository calls :func:`os.cpu_count` or
 :func:`multiprocessing.cpu_count` directly.  Use :func:`worker_count`.  The
@@ -18,7 +25,7 @@ import os
 __all__ = [
     "worker_count", "thread_env", "apply_thread_limits",
     "memory_cap_gb", "available_memory_gb", "memory_guard",
-    "use_gpu", "budget_line",
+    "use_gpu", "max_gpus", "budget_line",
 ]
 
 _THREAD_VARS = (
@@ -120,10 +127,19 @@ def use_gpu() -> bool:
     return bool(_cfg().use_gpu)
 
 
+def max_gpus() -> int:
+    """The recorded GPU ceiling.  A ceiling is not a permission.
+
+    :func:`use_gpu` is the question that decides anything; this is here so the
+    PI's instruction is written down rather than implied by its absence.
+    """
+    return int(_cfg().max_gpus)
+
+
 def budget_line() -> str:
     """One-line budget banner for a pipeline runner to print on start."""
     return (
         f"resources: workers={worker_count()}/{_affinity()} "
         f"mem_cap={memory_cap_gb():.0f}GB (avail {available_memory_gb():.0f}GB) "
-        f"gpu={'on' if use_gpu() else 'off'}"
+        f"gpu={'on' if use_gpu() else 'off'} (ceiling {max_gpus()})"
     )

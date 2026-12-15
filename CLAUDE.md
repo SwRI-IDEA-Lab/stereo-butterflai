@@ -48,7 +48,10 @@ These are not style preferences. Each one has a defect behind it.
 3. **Longitude wraps — and so does every neighbourhood operation.** Double
    first, then morphology/convolution/labelling, then undouble (D12).
 4. **Never call `os.cpu_count()`.** This is a shared machine and nothing may
-   take more than 2/3 of CPU, RAM or GPU. Use `stereo_butterflai.resources`.
+   take more than **50% of CPU or RAM** (32 of 64 cores, 500 of ~1007 GB), with
+   a recorded GPU ceiling of 2 that this project does not spend. Use
+   `stereo_butterflai.resources`. Tightened from 2/3 in W4 by PI instruction;
+   `config._validate` rejects anything looser.
 5. **No unconditional GPU import** (`cuml`, `cupy`, `torch`, `jax`). This
    project uses no GPU at all (D8).
 6. **Nothing is written to `/home`.** Data lives under `data/`, which is on

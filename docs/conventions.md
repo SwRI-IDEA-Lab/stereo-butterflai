@@ -172,20 +172,24 @@ which is the closest available analogue to EUV plage.
 
 ## 4. Machine constraints
 
-**This is a shared machine. Nothing may take more than 2/3 of any resource.**
+**This is a shared machine. Nothing may take more than 50% of CPU or RAM, and
+the GPU ceiling is 2 — a ceiling this project does not spend.** Tightened in W4
+by PI instruction, from the 2/3 the project ran under through W3b.
 
 Enforced in [`stereo_butterflai/resources.py`](../stereo_butterflai/resources.py)
 and validated in `config.py`, not left to discipline:
 
-- `resources.worker_count()` — **never** `os.cpu_count()`. Capped at 40 of 64.
+- `resources.worker_count()` — **never** `os.cpu_count()`. Capped at 32 of 64.
 - `resources.thread_env()` / `apply_thread_limits()` — bounds `OMP`, `OPENBLAS`,
   `MKL`, `NUMEXPR` and `VECLIB` threads. This matters more than the pool size:
   an unconstrained BLAS runs 64 threads *inside each* worker.
 - `resources.memory_guard()` — refuses rather than triggering the OOM killer on
-  someone else's job. Cap 600 GB of ~1007 GB.
+  someone else's job. Cap 500 GB of ~1007 GB.
 - **No GPU.** `use_gpu` is `false` and config rejects `true`. Nothing in W0–W11
-  as scoped needs one. If the W4 CNN upgrades are ever pursued, that is a
-  separate decision that starts by checking who else is on the GPUs.
+  as scoped needs one. `max_gpus: 2` records the PI's ceiling; it is **not** a
+  permission, and `resources.use_gpu()` still returns False with it set. If the
+  W4 CNN upgrades are ever pursued, that is a separate decision that starts by
+  checking who else is on the GPUs.
 - **No unconditional GPU import** anywhere (`cuml`, `cupy`, `torch`, `jax`) —
   defect D8, inherited as a lesson from the sibling repo.
 

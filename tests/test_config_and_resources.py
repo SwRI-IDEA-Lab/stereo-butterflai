@@ -48,6 +48,54 @@ def test_rejects_a_config_that_breaches_the_shared_machine_cap(tmp_path):
         load_config(p, reload=True)
 
 
+def test_rejects_a_config_that_takes_more_than_half_the_memory(tmp_path):
+    from stereo_butterflai.config import _machine_memory_gb
+    raw = yaml.safe_load(CONFIG_PATH.read_text())
+    raw["resources"]["max_memory_gb"] = _machine_memory_gb() * 0.6
+    p = tmp_path / "greedy_mem.yaml"
+    p.write_text(yaml.safe_dump(raw))
+    with pytest.raises(ValueError, match="50%"):
+        load_config(p, reload=True)
+
+
+def test_rejects_a_config_that_asks_for_more_than_two_gpus(tmp_path):
+    raw = yaml.safe_load(CONFIG_PATH.read_text())
+    raw["resources"]["max_gpus"] = 3
+    p = tmp_path / "gpus.yaml"
+    p.write_text(yaml.safe_dump(raw))
+    with pytest.raises(ValueError, match="max_gpus"):
+        load_config(p, reload=True)
+
+
+def test_editing_the_resource_caps_restamps_nothing(tmp_path):
+    """The first edit to a config block that NO stage reads.
+
+    Hard rule 12 bought exactly this: the whole-file hash is the provenance
+    record and must change, while every stage's section hash must not -- or a
+    budget change would declare 2928 ingested frames and a 3.6-year gate stale.
+    """
+    from stereo_butterflai.config import (config_hash, section_hash,
+                                          INGEST_SECTIONS, GEOMETRY_SECTIONS,
+                                          PHOTOMETRY_SECTIONS,
+                                          PHOTOMETRY_Q_SECTIONS)
+    raw = yaml.safe_load(CONFIG_PATH.read_text())
+    after = yaml.safe_load(CONFIG_PATH.read_text())
+    after["resources"]["max_workers"] = 16
+    after["resources"]["nice"] = 19
+
+    assert config_hash(raw) != config_hash(after), (
+        "the whole-file hash is the provenance record and must notice")
+    for name, sections in (("ingest", INGEST_SECTIONS),
+                           ("geometry", GEOMETRY_SECTIONS),
+                           ("photometry", PHOTOMETRY_SECTIONS),
+                           ("photometry_q", PHOTOMETRY_Q_SECTIONS)):
+        assert section_hash(raw, sections) == section_hash(after, sections), (
+            f"a resources edit restamped the {name} products")
+    assert not any(s.split(".")[0] == "resources"
+                   for s in INGEST_SECTIONS + GEOMETRY_SECTIONS
+                   + PHOTOMETRY_SECTIONS + PHOTOMETRY_Q_SECTIONS)
+
+
 def test_rejects_a_config_that_turns_on_the_gpu(tmp_path):
     raw = yaml.safe_load(CONFIG_PATH.read_text())
     raw["resources"]["use_gpu"] = True
@@ -113,11 +161,25 @@ def test_config_hash_is_insensitive_to_key_order():
 
 # -------------------------------------------------------------- resources
 
-def test_worker_count_respects_the_two_thirds_cap():
+def test_worker_count_respects_the_fifty_percent_cap():
+    """PI instruction, W4: 50% of CPU, tightened from the 2/3 used through W3b."""
     n = resources.worker_count()
+    cores = len(os.sched_getaffinity(0))
     assert 1 <= n <= load_config().resources.max_workers
-    assert n <= len(os.sched_getaffinity(0))
-    assert n <= (64 * 2) // 3
+    assert n <= cores
+    assert n <= cores // 2, f"{n} workers is more than half of {cores} cores"
+
+
+def test_memory_cap_respects_the_fifty_percent_cap():
+    from stereo_butterflai.config import _machine_memory_gb
+    cap, total = resources.memory_cap_gb(), _machine_memory_gb()
+    assert 0 < cap <= total / 2, f"{cap} GB is more than half of {total:.0f} GB"
+
+
+def test_a_recorded_gpu_ceiling_is_not_a_permission():
+    """max_gpus records the PI's ceiling; use_gpu is what decides anything."""
+    assert resources.max_gpus() == 2
+    assert resources.use_gpu() is False
 
 
 def test_worker_count_honours_a_smaller_request():
@@ -148,6 +210,7 @@ def test_gpu_is_off():
 def test_budget_line_is_printable():
     line = resources.budget_line()
     assert "workers=" in line and "gpu=off" in line
+    assert "ceiling 2" in line
 
 
 # -------------------------------------------------------------- provenance
