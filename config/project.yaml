@@ -379,3 +379,108 @@ preregistered:
   # gate number is unchanged under 'rho' -- a result sensitive to a 57-cell
   # difference would be a result about the rule, not about the Sun.
   winner_rule: mu
+
+  # ----------------------------------------------------------------- W4
+  # PRE-REGISTERED BEFORE pipelines/benchmark_kmas.py AND
+  # pipelines/test_h1_upgrade.py ARE FIRST RUN.  Same discipline as W3's gate
+  # and W3b's second_attempt: the config hash in each manifest is the evidence
+  # that none of this was chosen after seeing an answer.
+  detection:
+
+    # ---- the restricted ladder (the PI's call on W3b's PARTIAL verdict) ----
+    # W3b passed the gate in 5 of 6 cells.  Headline B proceeds on those five
+    # and NOT on the sixth.  A cell is (threshold multiple, min area deg^2).
+    licensed_cells:
+      - [1.6, 15]
+      - [1.9, 4]
+      - [1.9, 15]
+      - [2.2, 4]
+      - [2.2, 15]
+    # Detected and written, but with licensed = False.  NOT deleted: deleting
+    # it would make the restriction invisible in the product and unauditable
+    # in W8.  No statistic may default to it.
+    excluded_cells:
+      - [1.6, 4]            # 1.60 sigma against gate_max_sigma = 1.0
+
+    # The one cell W5 tracks.  Best gate margin of the five (0.19 sigma
+    # Poisson, 0.17 empirical) and the middle rung of the ladder.
+    primary:
+      rung:         1.9
+      min_area_deg2: 15
+      detector:     baseline
+      eps_split:    parity
+
+    # ---- the KMAS near-side benchmark (PI decision D4) ----
+    # KMAS measures RECALL and nothing else.  EUV 304 A regions include
+    # spotless plage, so a detection with no KMAS group is NOT a false
+    # positive, and the ~4:1 EUV-to-KMAS excess is the published 2-5x
+    # (SPoCA 190 EUV vs 37 NOAA; 51% of 6063 SMARP regions carry no NOAA
+    # number), not an error rate.  Hard rule 8 is why this is stated here.
+    kmas:
+      # OUTLINE section 6(a): does the group fall INSIDE the object's
+      # footprint -- not are the centroids close.  EUV plage is
+      # systematically larger than its sunspot group, so a fixed radius is
+      # the wrong instrument.
+      match_rule:        footprint_containment
+      match_window_h:    12.0        # one cadence step
+      # Recall is reported against emission angle to the WINNING observer,
+      # never against distance from the sub-Earth point.  A far-side object
+      # at STEREO-A disk centre is seen under better geometry than a
+      # near-side object at Earth's limb; OUTLINE section 6 names getting
+      # this backwards as the whole failure mode.  The near side rotates at
+      # exactly the Carrington rate, which is hazard H1's period, so recall
+      # against longitude is confounded by construction.
+      condition_on:      mu_to_winner
+      # IT SELECTS NOTHING.  If recall at the primary cell is low, the
+      # primary does NOT move: that is a measured property of the catalogue
+      # for W9 to carry, not a reason to re-pick an operating point on a
+      # near-side, observer-locked statistic.
+      may_select:        false
+
+    # ---- the gated upgrade ----
+    # A second detector, implemented AFTER the baseline is the product of
+    # record, and promoted only on the same criterion the baseline passed.
+    upgrade:
+      model:      adaptive_mu_k_sigma   # threshold = mean + k * sd, per frame
+      k_ladder:   [2.5, 3.0, 3.5]       # with the same two area floors
+      # Measured over |lat| <= detect.lat_limit_deg on the CONDITIONED field,
+      # after the no-data mask -- so no DN/s floor touches a dimensionless
+      # field (D16) and the threshold stays relative (hard rule 2).
+      stat_band_deg: 60.0
+      # PROMOTION RULE.  The upgrade becomes primary only if it passes the
+      # gate in AT LEAST as many cells as the baseline's five, with signal
+      # recovery >= preregistered.second_attempt.signal_recovery_min
+      # everywhere.  Otherwise the baseline stays primary and the upgrade is
+      # reported as a measured alternative.  Either outcome is a result.
+      promote_if: gate_cells >= 5 AND recovery >= signal_recovery_min
+      # gate_max_sigma is NOT changed for the upgrade.  It stays 1.0.
+
+# ----------------------------------------------------------------------- W4
+# Detection.  Everything a W4 stage READS but that is not a pre-registered
+# claim lives here; the claims live under preregistered.detection below.
+detect:
+  # The conditioned cubes W4 materialises.  Two of them (PI decision D2):
+  # `parity` is what the W3b gate actually scored -- each frame conditioned by
+  # the epsilon fitted on the OTHER half of the Carrington rotations -- and is
+  # primary.  `all` is the robustness variant.  The W3 quiet-Sun cube is left
+  # alone: it is the field whose failure is the first half of the story.
+  cube_parity: euv304_condq_par_0p4.zarr
+  cube_all:    euv304_condq_all_0p4.zarr
+
+  # Morphology, unchanged from the detector the gate was run on.  Changing any
+  # of these changes the detection rule and therefore invalidates the gate --
+  # verify_w4.py check 1 compares against W3b's own object shards to prove it.
+  structuring_element: 3        # the 3x3 square of detect/baseline.detect
+  lat_limit_deg:       60.0     # band the per-frame reference is measured over
+
+  # Per-frame detection QC.  Not a cut: a frame outside the envelope is
+  # FLAGGED and kept, the way W1 flags the three one-observer frames.
+  qc:
+    min_objects_per_frame: 1
+    max_objects_per_frame: 300
+    max_largest_object_fraction: 0.35
+
+  # The external reference, read-only.  Produced by the sibling repo; its
+  # sha256 goes in the benchmark manifest.  Its findings F1/F5 are our D8/D7
+  # and its F2 is our D6 (group_id reused for physically distinct groups).
+  kmas_csv: /d0/amunozj/git_repos/sunspot-homogenization/output/groups/kmas/kmas_12_final_all_1954-2026.csv

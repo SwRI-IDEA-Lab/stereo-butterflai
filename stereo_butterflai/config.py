@@ -20,7 +20,8 @@ import yaml
 
 __all__ = ["Config", "load_config", "config_hash", "section_hash", "repo_root",
            "CONFIG_PATH", "INGEST_SECTIONS", "GEOMETRY_SECTIONS",
-           "PHOTOMETRY_SECTIONS", "PHOTOMETRY_Q_SECTIONS"]
+           "PHOTOMETRY_SECTIONS", "PHOTOMETRY_Q_SECTIONS",
+           "DETECT_SECTIONS"]
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CONFIG_PATH = REPO_ROOT / "config" / "project.yaml"
@@ -70,6 +71,11 @@ class Preregistered:
     mu_floor_robustness: float
     winner_rule: str
     second_attempt: dict
+    #: W4, pre-registered before the KMAS benchmark and the upgrade gate run.
+    #: Carries the restricted ladder the PI licensed from W3b's PARTIAL
+    #: verdict, the primary cell W5 tracks, the KMAS rules (recall only, and
+    #: it selects nothing), and the upgrade's own ladder and promotion rule.
+    detection: dict
 
 
 @dataclass(frozen=True)
@@ -82,6 +88,7 @@ class Config:
     grid: dict[str, Any]
     geometry: dict[str, Any]
     photometry: dict[str, Any]
+    detect: dict[str, Any]
     storage: dict[str, Any]
     paths: dict[str, Path]
     references: dict[str, Path]
@@ -163,6 +170,24 @@ PHOTOMETRY_Q_SECTIONS = PHOTOMETRY_SECTIONS + (
     "preregistered.second_attempt",
 )
 
+#: Config sections the W4 detection products actually depend on.
+#:
+#: ``photometry`` is deliberately ABSENT.  A re-fit of epsilon must not
+#: silently restamp a catalogue: which epsilon was used is recorded instead as
+#: an input sha256 in the catalogue manifest, which is a stronger statement
+#: than a hash of the settings that produced it.  ``geometry`` is absent for
+#: the same reason -- the catalogue carries mu per object, not a dependency on
+#: how mu was computed.
+#:
+#: ``preregistered`` is named leaf by leaf, never as a block (hard rule 12).
+DETECT_SECTIONS = (
+    "detect", "grid",
+    "preregistered.threshold_ladder",
+    "preregistered.min_area_deg2",
+    "preregistered.low_signal_floor",
+    "preregistered.detection",
+)
+
 
 def section_hash(raw: dict[str, Any], sections: Sequence[str]) -> str:
     """SHA-256 over NAMED SECTIONS of the config, same construction as above.
@@ -239,6 +264,7 @@ def load_config(path: str | Path | None = None, *, reload: bool = False) -> Conf
         grid=raw["grid"],
         geometry=raw["geometry"],
         photometry=raw["photometry"],
+        detect=raw.get("detect", {}),
         storage=raw["storage"],
         paths={k: Path(v) for k, v in raw["paths"].items()},
         references={k: Path(v) for k, v in raw["references"].items()},
@@ -256,6 +282,7 @@ def load_config(path: str | Path | None = None, *, reload: bool = False) -> Conf
             mu_floor_robustness=float(pre["mu_floor_robustness"]),
             winner_rule=str(pre["winner_rule"]),
             second_attempt=dict(pre.get("second_attempt", {})),
+            detection=dict(pre.get("detection", {})),
         ),
         raw=raw,
     )
@@ -448,6 +475,51 @@ def _validate(cfg: Config) -> None:
             "304 number is I(mu) = I_c [1 + 0.36 (1 - mu)], and the simplest "
             "model tried must be the one that is directly comparable to it"
         )
+
+    # ------------------------------------------------ W4 pre-registration
+    det = p.detection
+    if det:
+        ladder = {float(x) for x in p.threshold_ladder}
+        floors = {float(x) for x in p.min_area_deg2}
+        lic = [tuple(map(float, c)) for c in det["licensed_cells"]]
+        exc = [tuple(map(float, c)) for c in det["excluded_cells"]]
+        every = {(r, a) for r in ladder for a in floors}
+        if set(lic) | set(exc) != every:
+            raise ValueError(
+                "preregistered.detection licensed + excluded cells must be "
+                "EXACTLY the ladder x area-floor grid: a cell that is neither "
+                "would be silently un-reported"
+            )
+        if set(lic) & set(exc):
+            raise ValueError("a cell cannot be both licensed and excluded")
+        if not lic:
+            raise ValueError(
+                "preregistered.detection.licensed_cells is empty; Headline B "
+                "has no operating point and W4 must not run"
+            )
+        pr = det["primary"]
+        if (float(pr["rung"]), float(pr["min_area_deg2"])) not in set(lic):
+            raise ValueError(
+                f"preregistered.detection.primary {pr['rung']}x/"
+                f"{pr['min_area_deg2']}deg2 is not a LICENSED cell; the "
+                "catalogue W5 tracks must sit on a cell that passed the gate"
+            )
+        if det["kmas"]["may_select"]:
+            raise ValueError(
+                "preregistered.detection.kmas.may_select must be false. KMAS "
+                "is near-side only, and the near side rotates in Carrington "
+                "longitude at exactly the Carrington rate -- hazard H1's "
+                "period. Letting it choose an operating point would "
+                "reintroduce H1 through the back door (PI decision D4)"
+            )
+        if det["kmas"]["condition_on"] != "mu_to_winner":
+            raise ValueError(
+                "preregistered.detection.kmas.condition_on must be "
+                "'mu_to_winner': recall conditioned on distance from the "
+                "sub-Earth point is OUTLINE section 6's named failure mode"
+            )
+        if not det["upgrade"]["k_ladder"]:
+            raise ValueError("preregistered.detection.upgrade.k_ladder is empty")
 
     # ------------------------------------------------ W3 pre-registration
     if p.eps_unit_at_mu != 1.0:

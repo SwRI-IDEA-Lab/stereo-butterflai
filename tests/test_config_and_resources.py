@@ -296,3 +296,95 @@ def test_adding_the_second_attempt_block_did_not_restamp_W3(tmp_path):
     assert (section_hash(raw, PHOTOMETRY_Q_SECTIONS)
             != section_hash(yaml.safe_load(CONFIG_PATH.read_text()),
                             PHOTOMETRY_Q_SECTIONS))
+
+
+# ---------------------------------------------- W4 detection pre-registration
+
+def _w4_raw():
+    return yaml.safe_load(CONFIG_PATH.read_text())
+
+
+def _w4_write(tmp_path, raw, name):
+    p = tmp_path / name
+    p.write_text(yaml.safe_dump(raw))
+    return p
+
+
+def test_the_restricted_ladder_is_the_whole_grid(tmp_path):
+    """Licensed + excluded must cover every cell, so none goes un-reported."""
+    from stereo_butterflai.config import load_config
+    d = load_config().preregistered.detection
+    lic = {tuple(c) for c in d["licensed_cells"]}
+    exc = {tuple(c) for c in d["excluded_cells"]}
+    assert lic == {(1.6, 15), (1.9, 4), (1.9, 15), (2.2, 4), (2.2, 15)}
+    assert exc == {(1.6, 4)}, "1.6x/4deg2 failed the W3b gate at 1.60 sigma"
+    assert not (lic & exc)
+
+
+def test_a_cell_that_is_neither_licensed_nor_excluded_is_rejected(tmp_path):
+    raw = _w4_raw()
+    raw["preregistered"]["detection"]["excluded_cells"] = []
+    with pytest.raises(ValueError, match="EXACTLY the ladder"):
+        load_config(_w4_write(tmp_path, raw, "gap.yaml"), reload=True)
+
+
+def test_the_primary_cell_must_be_a_licensed_one(tmp_path):
+    """W5 tracks the primary; it may not sit on a cell that failed the gate."""
+    raw = _w4_raw()
+    raw["preregistered"]["detection"]["primary"]["rung"] = 1.6
+    raw["preregistered"]["detection"]["primary"]["min_area_deg2"] = 4
+    with pytest.raises(ValueError, match="not a LICENSED cell"):
+        load_config(_w4_write(tmp_path, raw, "unlicensed.yaml"), reload=True)
+
+
+def test_kmas_may_never_select(tmp_path):
+    """PI decision D4, enforced in config rather than promised in prose."""
+    raw = _w4_raw()
+    raw["preregistered"]["detection"]["kmas"]["may_select"] = True
+    with pytest.raises(ValueError, match="may_select must be false"):
+        load_config(_w4_write(tmp_path, raw, "kmas_selects.yaml"), reload=True)
+
+
+def test_kmas_recall_is_conditioned_on_emission_angle_not_sub_earth(tmp_path):
+    """OUTLINE section 6's named failure mode, made unreachable."""
+    raw = _w4_raw()
+    raw["preregistered"]["detection"]["kmas"]["condition_on"] = "sub_earth_distance"
+    with pytest.raises(ValueError, match="mu_to_winner"):
+        load_config(_w4_write(tmp_path, raw, "subearth.yaml"), reload=True)
+
+
+def test_the_gate_threshold_is_not_relaxed_for_the_upgrade():
+    """gate_max_sigma stays 1.0, exactly as W3 first committed it."""
+    from stereo_butterflai.config import load_config
+    assert load_config().preregistered.gate_max_sigma == 1.0
+
+
+def test_detect_sections_name_leaves_and_restamp_nothing():
+    """Adding a whole pre-registered block must not stale W1/W2/W3/W3b."""
+    from stereo_butterflai.config import (DETECT_SECTIONS, INGEST_SECTIONS,
+                                          GEOMETRY_SECTIONS,
+                                          PHOTOMETRY_SECTIONS,
+                                          PHOTOMETRY_Q_SECTIONS, section_hash)
+    assert "preregistered" not in DETECT_SECTIONS
+    assert "preregistered.detection" in DETECT_SECTIONS
+    # photometry is absent on purpose: a re-fit of epsilon must not restamp a
+    # catalogue.  Which epsilon was used is an input sha256 in the manifest.
+    assert "photometry" not in DETECT_SECTIONS
+
+    # Both directions: a W4 edit must move the detect hash and move nothing
+    # else.  (A config with no `detect` at all cannot be hashed for
+    # DETECT_SECTIONS -- section_hash refuses a missing section, correctly --
+    # so the test edits the block rather than removing it.)
+    before = _w4_raw()
+    after = _w4_raw()
+    after["detect"]["qc"]["max_objects_per_frame"] = 999
+    after["preregistered"]["detection"]["upgrade"]["k_ladder"] = [2.0, 3.0]
+
+    assert section_hash(before, DETECT_SECTIONS) != section_hash(
+        after, DETECT_SECTIONS), "a W4 edit must stale W4's own products"
+    for name, sections in (("ingest", INGEST_SECTIONS),
+                           ("geometry", GEOMETRY_SECTIONS),
+                           ("photometry", PHOTOMETRY_SECTIONS),
+                           ("photometry_q", PHOTOMETRY_Q_SECTIONS)):
+        assert section_hash(before, sections) == section_hash(after, sections), (
+            f"a W4 edit restamped the {name} products")
