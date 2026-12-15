@@ -598,6 +598,40 @@ def main() -> int:
         say(f"   {len(W4_HISTORICAL)} further values are history or come from "
             f"the literature, and are listed with their source in this script")
 
+    # ------------------------------------------------------------------
+    say("\n14. every report shows the figures it has")
+    # ------------------------------------------------------------------
+    # Cross-cutting, so it lives in the newest verifier and scans them all.
+    # Two real faults motivated it, both invisible to every other check:
+    # the W3b report named `g01`-`g04` in prose but embedded none of them,
+    # and its one directory link pointed at a directory that did not exist
+    # because make_w3b_figures.py wrote to output/ instead of docs/.  A
+    # report that silently shows no figures still passes every number check.
+    figs_root = ROOT / "docs" / "results" / "figures"
+    missing, empty = [], []
+    for rep2 in sorted((ROOT / "docs" / "results").glob("w*.md")):
+        text2 = rep2.read_text()
+        embeds = re.findall(r"!\[[^\]]*\]\(([^)]+)\)", text2)
+        links = re.findall(r"(?<!\!)\[[^\]]*\]\((figures/[^)]+)\)", text2)
+        for t in embeds + links:
+            if not (rep2.parent / t).exists():
+                missing.append(f"{rep2.name} -> {t}")
+        # Which figure directory is this report's own?  The one its links
+        # name, so a report with no figures at all is not penalised.
+        own = {t.split("/")[1] for t in links + embeds if t.startswith("figures/")}
+        for d in own:
+            if (figs_root / d).is_dir() and not embeds:
+                empty.append(f"{rep2.name} links figures/{d}/ but embeds none")
+        say(f"   {rep2.name:46s} {len(embeds)} embedded, "
+            f"{len(links)} directory link(s)")
+    check("every figure path in every report resolves", not missing,
+          "; ".join(missing) if missing else
+          "no report points at a figure the repo does not carry")
+    check("every report with a figure directory actually shows a figure",
+          not empty,
+          "; ".join(empty) if empty else
+          "naming a figure in prose is not showing it")
+
     say(f"\n{len(OK)} checks passed, {len(BAD)} failed")
     for b in BAD:
         say(f"  FAILED: {b}")

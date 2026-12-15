@@ -13,8 +13,9 @@
 > `pipelines/verify_w4.py`**, both committed, both runnable against the
 > products, and `verify_w4.py` check 13 fails if any bolded number here is
 > not. Figures are referred to by code (`h01`–`h05`, `h08`), which is also
-> their filename under [`figures/w4/`](figures/w4/); each is rendered light
-> and dark. `h06` and `h07` belong to stage 5 and do not exist yet.
+> their filename under [`figures/w4/`](figures/w4/). The light variant is
+> embedded below; a `_dark` version of each sits beside it in that
+> directory. `h06` and `h07` belong to stage 5 and do not exist yet.
 
 > ### The catalogue exists, and the W3b gate applies to it — measured, not assumed.
 >
@@ -47,7 +48,7 @@
 | Can KMAS move the operating point? | **No, structurally.** The primary was pre-registered by gate margin before any recall number existed; the benchmark reads the *cube*, not the catalogue; and a test fails if any catalogue-writing module so much as names the KMAS config key (§6) |
 | Is the EUV-to-sunspot excess a false-positive rate? | **No, and this is the most inviting wrong conclusion in W4.** **24.1** EUV objects/frame against **5.73** sunspot groups/frame is **4.21 : 1**, inside the published 2–5× (§6) |
 | Do KMAS and this project agree on Carrington longitude? | **Yes, and it was checked rather than assumed.** **99.16%** of group-days fall within 90° of our SPICE sub-Earth longitude, p99 separation **85.5°** (§7) |
-| Was anything verified against things W4 did not write? | **30 checks, 0 failed**, plus 249 tests (§7) |
+| Was anything verified against things W4 did not write? | **33 checks, 0 failed**, plus 249 tests (§7) |
 | Did anything run attached? | **No.** Every stage detaches and resumes per frame from fsync'd state: **4429 s** detection, **1360 s** benchmark, **0 failed** in both (§8) |
 
 ---
@@ -168,6 +169,8 @@ B sit roughly 210° apart, so the union of their two hemispheres leaves a gap
 on each side. A wedge mask that assumed one contiguous region would have been
 wrong on this frame.
 
+![h05](figures/w4/h05_one_observer_wedges_light.png)
+
 **Per-frame QC**: **443** of **2446** frames carry a flag — **440**
 `one_object_dominates` and **3** `wedge_masked`. Flagged and kept. A frame
 where one object holds more than 35% of the detected area is visible rather
@@ -176,9 +179,22 @@ question for W5, which is why the flag exists instead of a cut.
 
 **Scale**: **735 872** object rows across six cells, **2446** frames, **48**
 Carrington rotations **2106**–**2153**, in **4429 s** detached with **0
-failed**. `h01` draws one frame with every ladder cell on it, `h02` the
-counts and total area against time with the quiet-Sun drift beneath them,
-and `h03` the area distribution per cell.
+failed**.
+
+`h01` — one frame with every ladder cell drawn on it. The pixel sets are
+nested because closing and opening are monotone; the object identities are
+not, which is why each cell is detected and stored separately.
+
+![h01](figures/w4/h01_detected_frame_light.png)
+
+`h02` — counts and total area per rotation at every licensed cell, with the
+quiet-Sun level the thresholds are measured against beneath them.
+
+![h02](figures/w4/h02_counts_in_time_light.png)
+
+`h03` — the area distribution per cell, and where each floor bites.
+
+![h03](figures/w4/h03_area_distribution_light.png)
 
 ## 4. Stage 3 — the catalogue
 
@@ -227,7 +243,9 @@ the rest, and its mean longitude extent **23.2°** against **16.9°**.
 
 So constant padding does not lose a random 4%: it **halves the largest
 regions in the catalogue and doubles their count**, which is precisely the
-population an active-longitude statistic is most sensitive to. `h04`.
+population an active-longitude statistic is most sensitive to.
+
+![h04](figures/w4/h04_wrap_light.png)
 
 ## 5. The sensitivity report
 
@@ -333,6 +351,8 @@ have an EUV counterpart above a 15 deg² floor. W4 states the observation and
 does not resolve it; W9 reads the curve, and a flat curve is good news for a
 selection function whatever its cause.
 
+![h08](figures/w4/h08_kmas_recall_light.png)
+
 **Multiplicity is recorded, not collapsed**: **0.4674** of recovered groups
 share their EUV object with another group, up to **8** in one object. OUTLINE
 §6 calls that a measurement in its own right, and it is the quantitative form
@@ -355,7 +375,7 @@ test fails if any catalogue-writing module even names the KMAS config key.
 Low recall would have been a measured property for W9 to carry, not grounds to
 re-pick a cell on a near-side statistic.
 
-## 7. Verification — **30 checks, 0 failed**
+## 7. Verification — **33 checks, 0 failed**
 
 `verify_w4.py` checks against things W4 did not write.
 
@@ -389,6 +409,14 @@ later edit that loosens them turns a check red.
 
 **Tests**: 249 passed, 0 failed. (Unbolded: it comes from the test
 runner, not from a product.)
+
+Two of the 33 are about this report rather than the catalogue. Check 13
+fails if any bolded number here is not printed by a committed script — it
+finds 130 of them and all 130 are. (Unbolded, and
+necessarily so: bolding the count of bolded numbers makes the check its own
+subject.) Check 14 fails if a report links a figure
+directory and embeds nothing from it, or points at a figure the repo does
+not carry; both faults were live in the W3b report until now.
 
 ## 8. Resumption, and what it cost
 

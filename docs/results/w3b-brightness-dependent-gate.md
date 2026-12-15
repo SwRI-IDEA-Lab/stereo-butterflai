@@ -12,7 +12,8 @@
 > **Every number below is printed by `pipelines/w3_report_numbers.py` §11–12 or
 > `pipelines/verify_w3b.py`**, both committed, both runnable against the
 > products. Figures are referred to by code (`g01`–`g04`), which is also their
-> filename under [`figures/w3b/`](figures/w3b/); each is rendered light and dark.
+> filename under [`figures/w3b/`](figures/w3b/). The light variant is embedded
+> below; a `_dark` version of each sits beside it in that directory.
 
 > ### The verdict is **PARTIAL**, and it is not the verdict W3 got.
 >
@@ -108,6 +109,8 @@ reordering 0.00e+00** in all six fitted models.
 
 `g01` — the law, with the sign reversal visible in all three panels and the two
 half-sample fits overplotted.
+
+![g01](figures/w3b/g01_quantile_law_light.png)
 
 ## 3. The three guards
 
@@ -222,8 +225,18 @@ the verdict above is computed from σ_Poisson. The caveat is recorded because it
 errs toward killing Headline B, and a pre-registration that is conservative in
 one direction should say so in the same breath as its result.
 
-`g02` — the gate across all variants, rungs and floors. `g03` — recovery.
+`g02` — the gate across all variants, rungs and floors.
+
+![g02](figures/w3b/g02_gate_light.png)
+
+`g03` — recovery: the half of the verdict that stops a correction from passing
+by erasing the science it is supposed to preserve.
+
+![g03](figures/w3b/g03_recovery_light.png)
+
 `g04` — the stacked observer-frame count profile, raw against both corrections.
+
+![g04](figures/w3b/g04_profile_light.png)
 
 ## 6. Verification — 11 checks, 0 failed
 

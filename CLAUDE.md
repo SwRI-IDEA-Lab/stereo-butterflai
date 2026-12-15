@@ -157,7 +157,7 @@ pipelines/
   build_catalogue.py         W4 stage 3: re-hash, assemble, validate
   benchmark_kmas.py          W4 stage 4: near-side recall (RECALL ONLY)
   run_w4.sh                  the whole W4 chain, detachable
-  verify_w4.py               31 cross-checks against things W4 did not write
+  verify_w4.py               33 cross-checks against things W4 did not write
   w4_report_numbers.py       every number in the W4 report
   make_w4_figures.py         the W4 figure set h01-h05, h08
   make_fixtures.py           synthetic fixture (--check verifies reproducibility)
@@ -379,7 +379,7 @@ python pipelines/verify_w1.py                # 44 independent cross-checks
 python pipelines/verify_w3.py                # epsilon and the gate, cross-checked
 python pipelines/verify_w3b.py               # the brightness-dependent eps, cross-checked
 python pipelines/w3_report_numbers.py        # every number in both W3 reports
-python pipelines/verify_w4.py                # 31 cross-checks incl. the W3b gate transfer
+python pipelines/verify_w4.py                # 33 cross-checks incl. the W3b gate transfer
 python pipelines/w4_report_numbers.py        # every number in the W4 report
 pytest -q
 python pipelines/make_w0_figures.py --native <dir-with-one-native-frame>
