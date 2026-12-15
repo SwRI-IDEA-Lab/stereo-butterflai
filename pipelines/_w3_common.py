@@ -19,12 +19,16 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from stereo_butterflai.config import PHOTOMETRY_SECTIONS, load_config, section_hash
+from stereo_butterflai.config import (PHOTOMETRY_Q_SECTIONS,
+                                      PHOTOMETRY_SECTIONS, load_config,
+                                      section_hash)
 
 __all__ = ["photometry_dir", "shard_dir", "frames_path", "cube_path",
            "geometry_cube_path", "efficiency_path", "stack_path",
            "conditioned_cube_path", "work_hash", "science_frames",
-           "sha256_of", "atomic_write_table", "bin_frames"]
+           "sha256_of", "atomic_write_table", "bin_frames",
+           "work_hash_q", "quantile_shard_dir", "quantile_model_path",
+           "quantile_bins"]
 
 PREFIX = "w3"
 
@@ -33,6 +37,17 @@ def work_hash() -> str:
     """The ONE photometry work hash.  Never recomputed at a call site."""
     cfg = load_config()
     return section_hash(cfg.raw, PHOTOMETRY_SECTIONS)
+
+
+def work_hash_q() -> str:
+    """The ONE W3b work hash: photometry PLUS the second-attempt block.
+
+    Separate from :func:`work_hash` on purpose.  W3's products must NOT go
+    stale because W3b registered new constants -- that is the whole reason
+    PHOTOMETRY_SECTIONS names preregistered leaves rather than the block.
+    """
+    cfg = load_config()
+    return section_hash(cfg.raw, PHOTOMETRY_Q_SECTIONS)
 
 
 def photometry_dir() -> Path:
@@ -45,6 +60,31 @@ def shard_dir() -> Path:
     d = photometry_dir() / "clv_shards"
     d.mkdir(parents=True, exist_ok=True)
     return d
+
+
+def quantile_shard_dir(injected: bool = False) -> Path:
+    d = photometry_dir() / ("clvq_inj_shards" if injected else "clvq_shards")
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def quantile_model_path(split: str = "all") -> Path:
+    return photometry_dir() / f"efficiency_q_{split}.npz"
+
+
+def quantile_bins(cfg=None):
+    """``(quantiles, mu_edges, lat_edges)`` for W3b, from the config.
+
+    The quantile ladder is PRE-REGISTERED (preregistered.second_attempt);
+    the mu and latitude binning is W3's existing photometry block, reused so
+    the two attempts are compared on the same grid.
+    """
+    import numpy as np
+    from stereo_butterflai.photometry import clv
+    cfg = cfg or load_config()
+    qs = np.asarray(cfg.preregistered.second_attempt["quantiles"], dtype=float)
+    return (qs, clv.bin_edges(cfg.photometry["mu_bins"]),
+            clv.bin_edges(cfg.photometry["lat_bins"]))
 
 
 def cube_path() -> Path:

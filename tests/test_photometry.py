@@ -350,6 +350,30 @@ def test_pipelines_do_not_choose_their_own_work_hash():
             f"{name} computes a section hash itself; it must call "
             "_w3_common.work_hash(), which has the only definition")
         assert "work_hash()" in src
+    # W3b keys on its own section set, which adds
+    # preregistered.second_attempt -- a dotted leaf, so adding a constant for
+    # a LATER workstream still cannot restamp it (hard rule 12).
+    for name in ("measure_clv_quantiles.py", "test_h1_q.py"):
+        src = (root / name).read_text()
+        assert "section_hash(" not in src, (
+            f"{name} computes a section hash itself; it must call "
+            "_w3_common.work_hash_q(), which has the only definition")
+        assert "work_hash_q()" in src
+
+
+def test_the_second_attempt_keys_on_its_own_hash_not_w3s():
+    """A W3b run must not be able to declare W3's finished products stale."""
+    import sys
+    from pathlib import Path
+    root = Path(__file__).resolve().parent.parent
+    sys.path.insert(0, str(root / "pipelines"))
+    from _w3_common import work_hash, work_hash_q
+    assert work_hash() != work_hash_q()
+    from stereo_butterflai.config import (PHOTOMETRY_SECTIONS,
+                                          PHOTOMETRY_Q_SECTIONS)
+    assert set(PHOTOMETRY_SECTIONS) < set(PHOTOMETRY_Q_SECTIONS)
+    assert "preregistered.second_attempt" in PHOTOMETRY_Q_SECTIONS
+    assert "preregistered" not in PHOTOMETRY_Q_SECTIONS
 
 
 def test_no_gpu_import_and_no_cpu_count():

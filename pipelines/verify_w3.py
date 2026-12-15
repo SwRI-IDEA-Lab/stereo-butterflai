@@ -281,33 +281,44 @@ def main() -> int:
 
     # --- 9. the report quotes nothing a committed script does not print ----
     say("\n=== 9. every bolded number in the report is printed by a script ===")
-    rep = ROOT / "docs/results/w3-photometric-conditioning.md"
-    if not rep.exists():
-        say("  (the report does not exist yet)")
+    # Both W3 reports are scanned.  The W3b report quotes numbers that only
+    # verify_w3b.py prints (the cross-checks against data the fit never saw),
+    # so that script's output is part of the corpus too -- otherwise adding a
+    # report would quietly weaken the check it is supposed to pass.
+    import re
+    import subprocess
+    reports = [ROOT / "docs/results/w3-photometric-conditioning.md",
+               ROOT / "docs/results/w3b-brightness-dependent-gate.md"]
+    sources = [ROOT / "pipelines/w3_report_numbers.py",
+               ROOT / "pipelines/verify_w3b.py"]
+    present = [r for r in reports if r.exists()]
+    if not present:
+        say("  (no W3 report exists yet)")
     else:
-        import re
-        import subprocess
-        out = subprocess.run(
-            [sys.executable, str(ROOT / "pipelines/w3_report_numbers.py")],
-            capture_output=True, text=True).stdout + "\n".join(SAID)
-        # Bolded numerics are the report's claims; prose numbers that are not
-        # claims (section numbers, counts of figures) are not bolded.
-        text = re.sub(r"\d{4}-\d{2}-\d{2}", " ", rep.read_text())
-        quoted = set()
-        for m in re.finditer(r"\*\*([^*]+)\*\*", text):
-            for t in re.findall(r"\d+\.\d+|\d{3,}", m.group(1)):
-                quoted.add(t)
-        missing = sorted(t for t in quoted
-                         if t not in out and t not in HISTORICAL)
-        say(f"  {len(quoted)} distinct bolded numbers in the report; "
-              f"{len(quoted) - len(missing)} found in the script's output")
+        out = "\n".join(SAID)
+        for src in sources:
+            if src.exists():
+                out += subprocess.run([sys.executable, str(src)],
+                                      capture_output=True, text=True).stdout
+        for rep in present:
+            # Bolded numerics are the report's claims; prose numbers that are
+            # not claims (section numbers, counts of figures) are not bolded.
+            text = re.sub(r"\d{4}-\d{2}-\d{2}", " ", rep.read_text())
+            quoted = set()
+            for m in re.finditer(r"\*\*([^*]+)\*\*", text):
+                for t in re.findall(r"\d+\.\d+|\d{3,}", m.group(1)):
+                    quoted.add(t)
+            missing = sorted(t for t in quoted
+                             if t not in out and t not in HISTORICAL)
+            say(f"  {rep.name}: {len(quoted)} distinct bolded numbers; "
+                f"{len(quoted) - len(missing)} found in the scripts' output")
+            if missing:
+                say(f"    not printed: {missing}")
+            check(f"every bolded number in {rep.name} is printed by a "
+                  "committed script", not missing,
+                  f"{len(missing)} missing" if missing else "")
         say(f"  {len(HISTORICAL)} further values are history, not current "
               f"measurements, and are listed with their defect in this script")
-        if missing:
-            say(f"  not printed: {missing}")
-        check("every bolded number in the report is printed by "
-              "w3_report_numbers.py", not missing,
-              f"{len(missing)} missing" if missing else "")
 
     say(f"\n{len(OK)} checks passed, {len(BAD)} failed")
     if BAD:

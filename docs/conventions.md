@@ -387,3 +387,63 @@ an observer that was not looking. Any statistic that conditions those frames
 must recompute μ from the observers that were actually there
 (`condition.frame_geometry`), and mask the predicted-unobserved wedge with that
 frame's **own** measured limb cutoff — there is no single cutoff (W2 §5).
+
+## 8. The brightness-dependent efficiency (W3b)
+
+### ε may depend on brightness, but only monotonically
+
+The 304 Å centre-to-limb curve depends on brightness and reverses sign (defect
+D20), so a single quiet-Sun ε is the wrong correction for an active region.
+W3b's model is the **minimal** extension of the one that failed: the published
+AFT form with its single coefficient allowed to depend on the pixel's quantile
+within its own (μ, |lat|) cell,
+
+```
+eps(mu, lat, q) = 1 + a(lat, q) * (1 - mu)
+```
+
+with three properties that are conventions, not fit outcomes:
+
+- **`a` is non-increasing in q**, enforced by isotonic regression. This is what
+  guarantees the correction is a monotone map, so conditioning can **never
+  reorder two pixels**. A non-monotone ε would let a dimmer pixel be mapped
+  above a brighter one, and a detector run on the result would be measuring the
+  correction rather than the Sun. `quantile_eps` asserts zero reordering.
+- **ε ≡ 1 at μ = 1 for every q**, so §7's normalisation and the pre-registered
+  threshold ladder carry over untouched.
+- **`a` may be negative**, because the bright tail genuinely limb-darkens.
+  Clipping it at zero would silently restore the defect.
+
+**Full quantile mapping is forbidden as a conditioning method.** Equalising the
+pixel distribution at every μ would flatten the observer-locked term *by
+construction*, so the gate would pass while measuring nothing. If a future
+workstream wants it, it needs its own pre-registration and its own gate.
+
+### A second attempt is fitted out of sample and must preserve a known signal
+
+Any correction fitted after a gate has already been run and failed carries two
+obligations, both pre-registered in `preregistered.second_attempt`:
+
+- **Out of sample.** `split_sample: carrington_rotation_parity` — a frame in an
+  even Carrington rotation is conditioned with the model fitted on the **odd**
+  rotations, and vice versa. A correction that only flattens the rotations it
+  was fitted on is fitting noise. Both directions are reported, not just the
+  better one.
+- **Signal recovery.** A Carrington-fixed Gaussian at a fixed longitude is
+  injected into the raw frames and **the whole chain is re-fitted on the
+  injected data**, because that is what the real analysis does: the law is
+  fitted on data that already contains the solar signal. The detected-object
+  excess must survive at `signal_recovery_min` of the raw field's excess. A
+  correction that passes the gate by eating the science has failed.
+
+The verdict is the **AND** of the gate and the recovery, at every rung and area
+floor. `gate_max_sigma` is **never** relaxed for a second attempt.
+
+### σ_Poisson is the pre-registered floor, and it is the tight one
+
+The gate is scored against `√(N / n_bins)`, which treats every detection as
+independent. At 12 h cadence one object is re-detected on roughly ten frames,
+so the true floor is wider and the pre-registered statistic **errs toward
+killing Headline B**. `gate_statistic` also returns `sigma_empirical`, scored
+against the rotation-to-rotation scatter, which absorbs that correlation.
+Report both; decide on `sigma_poisson`. Never substitute the looser one.

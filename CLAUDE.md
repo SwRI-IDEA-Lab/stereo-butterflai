@@ -115,6 +115,7 @@ stereo_butterflai/
   runstate.py                the shared resume ledger (fsync'd JSONL)
   geometry/ kernels ephemeris emission seams png_markers           (W2)
   photometry/ clv efficiency condition decompose gate              (W3)
+  photometry/quantile_eps.py  the brightness-dependent epsilon        (W3b)
   detect/ baseline                                       (W3 provisional, W4)
   track/ crosslink/ catalog/ stats/                                (W5..W9)
 pipelines/
@@ -138,7 +139,11 @@ pipelines/
   run_w3.sh                  the whole W3 chain, detachable
   make_w3_figures.py         the W3 figure set
   verify_w3.py               cross-check epsilon and the gate against unfitted data
-  w3_report_numbers.py       every number in the W3 report
+  w3_report_numbers.py       every number in both W3 reports
+  measure_clv_quantiles.py   W3b stage 1: the per-quantile CLV knots
+  test_h1_q.py               W3b stage 2: THE GATE, re-run
+  verify_w3b.py              cross-check the brightness-dependent epsilon
+  make_w3b_figures.py        the W3b figure set
   measure_clv_by_brightness.py  is the CLV the same for quiet Sun and ARs?
                              (diagnostic; outside the hashed stage chain)
   make_fixtures.py           synthetic fixture (--check verifies reproducibility)
@@ -151,11 +156,44 @@ data/ output/                gitignored, on /d0
 
 ## Status
 
-**W0, W1, W2 and W3 are complete.** See the reports:
+**W0, W1, W2, W3 and W3b are complete.** See the reports:
 [w0-scaffolding.md](docs/results/w0-scaffolding.md),
 [w1-harvest-ingest.md](docs/results/w1-harvest-ingest.md),
-[w2-geometry.md](docs/results/w2-geometry.md) and
-[w3-photometric-conditioning.md](docs/results/w3-photometric-conditioning.md).
+[w2-geometry.md](docs/results/w2-geometry.md),
+[w3-photometric-conditioning.md](docs/results/w3-photometric-conditioning.md)
+and [w3b-brightness-dependent-gate.md](docs/results/w3b-brightness-dependent-gate.md).
+
+> ### W3b re-ran the gate with a brightness-dependent ε, and it PARTIALLY passes.
+>
+> **Read both verdicts in order.** W3 ran the pre-registered gate and failed it
+> **18 of 18**. W3b changed the correction — pre-registered in commit `2fb2eeb`
+> *before* it was run — and passes **5 of 6** cells, with the signal-recovery
+> guard satisfied **6 of 6**. The one failure is the loosest rung and smallest
+> area floor, **1.6× / 4 deg² at 1.60σ** against a pre-registered 1.0σ.
+>
+> **The model is the minimal extension of the one that failed:**
+> `ε(μ, lat, q) = 1 + a(lat, q)·(1 − μ)`, the published AFT form with its one
+> coefficient depending on the pixel's brightness quantile, forced
+> non-increasing in q so conditioning can never reorder two pixels. At the
+> equator `a` runs **+0.471 (q = 2) → −0.319 (q = 99.5)**: defect D20's sign
+> reversal, reproduced as a fitted model. Full quantile mapping was
+> deliberately **not** used — it would pass the gate by construction.
+>
+> **Three guards, all pre-registered:** the model is minimal; the fit is out of
+> sample (`carrington_rotation_parity` — **0 of 50** rotations saw their own
+> half); and a known Carrington-fixed signal injected at 123.0° must survive,
+> recovered at **0.88–1.15** of the raw field's detected excess against a floor
+> of 0.5. The object-space m = 3 share falls from **7.38–19.58%** (quiet-Sun
+> conditioned) and **3.53–7.93%** (raw) to **0.66–2.60%**.
+>
+> **What this licenses is the pre-registered MIDDLE outcome**: Headline B
+> proceeds **restricted** to 1.9× and 2.2× at both area floors and
+> 1.6× / 15 deg², with the restriction reported and 1.6× / 4 deg² excluded, and
+> with **both attempts reported in order**. The out-of-sample halves disagree
+> at the 4 deg² floor (even 6/6, odd 4/6), which points the same way.
+> `σ_empirical` passes 6 of 6 but is **not** the pre-registered statistic and
+> must not be substituted. **The PI's call is now narrower than W3's:** does
+> Headline B proceed on the restricted ladder? See the W3b report §7.
 
 > ### W3 ran the gate, and the gate did not pass.
 >
@@ -260,10 +298,25 @@ beyond the verdict above:
   applied; the fit is capped instead, and flat-extended pixels are flagged.
 - Four of W3's own defects, all "wrong but plausible" numbers, are D16–D19.
 
-Not done in W3, deliberately: a brightness-dependent ε (not pre-registered —
-see the verdict above), the 195/284 channels, the KMAS cross-link (W6), and the
-null itself (W9). The detector in `detect/baseline.py` is **provisional**: it
-sizes a systematic, it does not build a catalogue.
+Not done in W3, deliberately: a brightness-dependent ε (**done in W3b**, see
+above), the 195/284 channels, the KMAS cross-link (W6), and the null itself
+(W9). The detector in `detect/baseline.py` is **provisional**: it sizes a
+systematic, it does not build a catalogue — if W4 replaces it, the W3b gate
+must be re-measured, which is why it is reported across the whole ladder.
+
+W3b delivered: `photometry/quantile_eps.py` (the `a(lat, q)` model with its
+isotonic constraint), the injected-signal and recovery statistics in
+`photometry/gate.py`, two detachable stages (`measure_clv_quantiles.py`,
+`test_h1_q.py`), `verify_w3b.py` (**11 checks, 0 failed**, including the D20
+diagnostic the fit never saw at corr 0.997), the figure set `g01`–`g04`, and
+the verdict above. Its ledger keys on `work_hash_q()` — `PHOTOMETRY_SECTIONS`
+plus the dotted leaf `preregistered.second_attempt` — so **no W3 product went
+stale**: every W3 manifest still carries `ec88fabc…`.
+
+Not done in W3b, deliberately: a better functional form (the AFT form was kept
+so the gate result stays attributable; W3 measured a cubic fits 4× better), the
+1.6× / 4 deg² cell, per-observer conditioning (still D4: measured, not
+applied), and everything W3 left out.
 
 ## Verification
 
@@ -276,7 +329,8 @@ python pipelines/check_conventions.py
 python pipelines/make_fixtures.py --check
 python pipelines/verify_w1.py                # 44 independent cross-checks
 python pipelines/verify_w3.py                # epsilon and the gate, cross-checked
-python pipelines/w3_report_numbers.py        # every number in the W3 report
+python pipelines/verify_w3b.py               # the brightness-dependent eps, cross-checked
+python pipelines/w3_report_numbers.py        # every number in both W3 reports
 pytest -q
 python pipelines/make_w0_figures.py --native <dir-with-one-native-frame>
 

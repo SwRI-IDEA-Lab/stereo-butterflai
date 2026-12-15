@@ -33,7 +33,8 @@ from stereo_butterflai.photometry import efficiency                 # noqa: E402
 from stereo_butterflai.photometry.efficiency import EfficiencyModel  # noqa: E402
 
 from _w3_common import (conditioned_cube_path, efficiency_path,      # noqa: E402
-                        photometry_dir, science_frames, stack_path)
+                        photometry_dir, science_frames, stack_path,
+                        work_hash, work_hash_q)
 from condition_cube import observer_wide, states_of                  # noqa: E402
 
 # The one published 304 A centre-to-limb coefficient: the AFT pipeline's
@@ -362,6 +363,138 @@ def main() -> int:
     print(f"  m=3 amplitude / mean, Carrington frame {modes(carr):.3f}")
     print("  -> the cut is locked to the observers, so it rotates at the "
           "Carrington rate.  No hard floor is applied (D3).")
+
+    # ================================================================== W3b
+    head("11. W3b: the brightness-dependent efficiency")
+    qmp = photometry_dir() / "efficiency_q_all.npz"
+    if not qmp.exists():
+        print("  (W3b has not been run)")
+        return 0
+    from stereo_butterflai.photometry import quantile_eps as qe
+    mq = qe.QuantileEfficiency.read(qmp)
+    print(f"  quantile ladder {[float(q) for q in mq.quantiles]}")
+    print(f"  populated cells {int((mq.n_frames > 0).sum())} of "
+          f"{mq.n_frames.size}")
+    print("  a(lat, q), the AFT coefficient, at the equator and at |lat| 50-55:")
+    print("    q      " + "  ".join(f"{q:>6g}" for q in mq.quantiles))
+    for j, nm in ((0, "eq   "), (10, "50-55")):
+        print(f"    {nm}  " + "  ".join(f"{v:+6.3f}" for v in mq.a[:, j]))
+    print(f"  the equatorial coefficient REVERSES SIGN between q = "
+          f"{mq.quantiles[0]:g} and q = {mq.quantiles[-1]:g}: "
+          f"{mq.a[0, 0]:+.3f} -> {mq.a[-1, 0]:+.3f}")
+    print(f"  isotonic movement {mq.monotone_movement:.3f}; "
+          f"worst pixel reordering {mq.check_monotone():.2e}")
+    for sp in ("even", "odd"):
+        q2 = photometry_dir() / f"efficiency_q_{sp}.npz"
+        if q2.exists():
+            m2 = qe.QuantileEfficiency.read(q2)
+            print(f"  split {sp:4s} (fitted on the {sp} Carrington rotations, "
+                  f"applied to the other half): a(eq) {m2.a[0, 0]:+.3f} -> "
+                  f"{m2.a[-1, 0]:+.3f} over q")
+    qe_e = photometry_dir() / "efficiency_q_even.npz"
+    qe_o = photometry_dir() / "efficiency_q_odd.npz"
+    if qe_e.exists() and qe_o.exists():
+        ae = qe.QuantileEfficiency.read(qe_e).a
+        ao = qe.QuantileEfficiency.read(qe_o).a
+        d = np.abs(ae - ao)
+        print(f"  the two halves agree to {np.nanmax(d):.3f} worst-case and "
+              f"{np.nanmedian(d):.4f} median over all (q, lat)")
+
+    qinj = photometry_dir() / "efficiency_q_all_inj.npz"
+    if qinj.exists():
+        mi = qe.QuantileEfficiency.read(qinj)
+        kc, _ = mq.filled_knots()
+        ki, _ = mi.filled_knots()
+        good = np.isfinite(kc) & np.isfinite(ki) & (kc > 0)
+        rel = np.abs(ki[good] - kc[good]) / kc[good]
+        print(f"  injecting the signal moves the measured knots by a median "
+              f"{100 * np.median(rel):.3f}% (p99 {100 * np.percentile(rel, 99):.3f}%)")
+        print(f"  and the equatorial coefficient from {mq.a[0, 0]:+.3f} to "
+              f"{mi.a[0, 0]:+.3f} at q = {mq.quantiles[0]:g}, "
+              f"{mq.a[-1, 0]:+.3f} to {mi.a[-1, 0]:+.3f} at "
+              f"q = {mq.quantiles[-1]:g}")
+
+    head("12. W3b: the gate, the recovery, and the joint verdict")
+    gq = photometry_dir() / "h1q_gate.parquet"
+    if not gq.exists():
+        print("  (the W3b gate has not been run)")
+        return 0
+    g = pd.read_parquet(gq)
+    print(f"  {'variant':24s} {'split':>14s} {'rung':>5s} {'area':>5s} "
+          f"{'N':>7s} {'m3 frac':>8s} {'sigma_P':>8s} {'sigma_E':>8s} verdict")
+    for _, r in g.iterrows():
+        print(f"  {r.variant:24s} {r.split:>14s} {r.rung:5.1f} {r.min_area:5.0f} "
+              f"{int(r.n_detections):7d} {100 * r.frac_m:7.2f}% "
+              f"{r.sigma_poisson:8.2f} {r.sigma_empirical:8.2f} "
+              f"{'PASS' if r.passes else 'FAIL'}")
+    rq = photometry_dir() / "h1q_recovery.parquet"
+    if rq.exists():
+        rec = pd.read_parquet(rq)
+        print(f"\n  signal recovery, excess within +-2 sigma of the injected "
+              f"longitude, as a fraction of raw:")
+        print(f"  {'variant':16s} {'rung':>5s} {'area':>5s} {'clean':>8s} "
+              f"{'injected':>9s} {'excess':>8s} {'vs raw':>8s}")
+        for _, r in rec.iterrows():
+            print(f"  {r.variant:16s} {r.rung:5.1f} {r.min_area:5.0f} "
+                  f"{r.n_clean:8.0f} {r.n_injected:9.0f} {r.excess:8.0f} "
+                  f"{r.recovered_vs_raw:8.2f}")
+    bq = photometry_dir() / "h1q_brightness.parquet"
+    if bq.exists():
+        b = pd.read_parquet(bq)
+        for _, r in b.iterrows():
+            print(f"\n  brightness space, {r.variant}: g/f amplitude "
+                  f"{100 * r.ratio_g_over_f:.1f}% (ratio "
+                  f"{r.ratio_g_over_f:.3f}), |FFT| m=1..8 "
+                  + "  ".join(f"{r[f'm{k}']:.2f}" for k in range(1, 9)))
+    man = photometry_dir() / "h1q.manifest.json"
+    if man.exists():
+        m = json.loads(man.read_text())
+        inj = m["params"]["injection"]
+        print(f"\n  the injected signal, as pre-registered: lon "
+              f"{inj['lon_deg']:.1f} deg, sigma_lon {inj['sigma_lon_deg']:.1f} "
+              f"deg, sigma_lat {inj['sigma_lat_deg']:.1f} deg, amplitude "
+              f"{inj['amplitude']:.2f} of the frame's own quiet Sun")
+        print(f"\n  VERDICT: {m['params']['verdict']}")
+
+    head("13. W3 and W3b: what each stage actually processed")
+    print("  frames carrying a ledger row under the stage's CURRENT work hash,")
+    print("  which is the only count that means 'this product is up to date'.")
+    for stage, ledger, wh in (
+            ("clv_stack      ", ".clv_done.jsonl", work_hash()),
+            ("conditioned    ", ".condition_done.jsonl", work_hash()),
+            ("h1 (W3 gate)   ", ".h1_done.jsonl", work_hash()),
+            ("clv_quantiles  ", ".clvq_done.jsonl", work_hash_q()),
+            ("clv_q injected ", ".clvq_inj_done.jsonl", work_hash_q()),
+            ("h1q (W3b gate) ", ".h1q_done.jsonl", work_hash_q())):
+        f = photometry_dir() / ledger
+        if not f.exists():
+            print(f"  {stage}  (no ledger)")
+            continue
+        n = ok = 0
+        for line in f.read_text().splitlines():
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue            # a torn final line; the stage redoes it
+            n += 1
+            if row.get("ok") and row.get("work_hash") == wh:
+                ok += 1
+        print(f"  {stage}  {ok} frames current  ({n} ledger rows, "
+              f"hash {wh[:8]})")
+    # Wall times come from the run logs, not from a product, so they are
+    # printed only when the log is still on disk and are labelled as such.
+    logs = ROOT / "output/logs"
+    if logs.exists():
+        import re
+        for name in ("w3_clvq_latest.log", "w3_clvq_inj_latest.log",
+                     "w3_h1q_latest.log"):
+            f = logs / name
+            if not f.exists():
+                continue
+            m = re.findall(r"complete -- .*?, (\d+)s", f.read_text())
+            if m:
+                print(f"  {name}: {m[-1]}s wall (from the run log, "
+                      f"not a product)")
 
     return 0
 

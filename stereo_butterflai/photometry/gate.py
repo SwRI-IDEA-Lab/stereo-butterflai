@@ -35,7 +35,8 @@ import numpy as np
 
 from .. import grid
 
-__all__ = ["observer_frame_longitude", "profile_by_rotation", "gate_statistic"]
+__all__ = ["observer_frame_longitude", "profile_by_rotation", "gate_statistic",
+           "injected_signal", "signal_recovery"]
 
 
 def observer_frame_longitude(lon: np.ndarray, l0: np.ndarray) -> np.ndarray:
@@ -105,3 +106,44 @@ def gate_statistic(counts: np.ndarray, *, mode: int = 3) -> dict[str, float]:
         "sigma_empirical": amp_m / sd_emp if sd_emp else float("nan"),
         "sigma_poisson_total": amp_total / sd_poisson if sd_poisson else float("nan"),
     }
+
+
+def injected_signal(cfg_injection: dict, lat=None, lon=None) -> np.ndarray:
+    """The pre-registered Carrington-fixed test signal, in units of quiet Sun.
+
+    A Gaussian blob at a FIXED Carrington longitude -- exactly the thing
+    Headline B exists to find.  It is added to the raw frame as
+    ``amplitude * quiet_sun * blob``, so its contrast against the quiet Sun is
+    the same at every epoch even as the quiet Sun itself drifts (D4 / H2).
+
+    It carries no mu dependence of its own.  That is deliberate: the question
+    the recovery test asks is what the CORRECTION does to a real signal, so the
+    signal must not already be shaped like the correction.
+    """
+    lat = grid.working_lat() if lat is None else np.asarray(lat, dtype=float)
+    lon = grid.working_lon() if lon is None else np.asarray(lon, dtype=float)
+    d = grid.lon_delta(lon[None, :], np.asarray([float(cfg_injection["lon_deg"])]))
+    s_lon = float(cfg_injection["sigma_lon_deg"])
+    s_lat = float(cfg_injection["sigma_lat_deg"])
+    return (float(cfg_injection["amplitude"])
+            * np.exp(-0.5 * (d / s_lon) ** 2)
+            * np.exp(-0.5 * (lat[:, None] / s_lat) ** 2))
+
+
+def signal_recovery(counts_inj: np.ndarray, counts_ref: np.ndarray,
+                    lon_centres: np.ndarray, injection: dict,
+                    n_sigma: float = 2.0) -> dict[str, float]:
+    """Excess object count within +-n_sigma of the injected longitude.
+
+    ``counts_*`` are Carrington-frame object counts per longitude bin, with and
+    without the injection, for ONE variant.  The recovery FRACTION that the
+    pre-registered ``signal_recovery_min`` scores is this excess divided by the
+    raw field's excess, which the caller forms.
+    """
+    d = np.abs(grid.lon_delta(np.asarray(lon_centres, dtype=float),
+                              np.asarray([float(injection["lon_deg"])])))
+    inside = d <= n_sigma * float(injection["sigma_lon_deg"])
+    return {"n_injected": float(np.sum(counts_inj[inside])),
+            "n_reference": float(np.sum(counts_ref[inside])),
+            "excess": float(np.sum(counts_inj[inside] - counts_ref[inside])),
+            "n_bins_inside": int(inside.sum())}

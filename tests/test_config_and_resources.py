@@ -161,3 +161,75 @@ def test_manifest_roundtrip(tmp_path):
     assert back["config_hash"] == m["config_hash"]
     assert back["preregistered"]["threshold_ladder"] == [1.6, 1.9, 2.2]
     assert "commit" in back["git"]
+
+
+# --------------------------------------------------------------- W3b guards
+#
+# The second attempt at the gate is a second look at the same data by someone
+# who has already seen the first answer.  Its guards are pre-registered in
+# config, so config is where they must be enforced -- a guard that can be
+# switched off by editing one string is not a guard.
+
+
+def test_rejects_full_quantile_mapping_as_the_second_attempt_model(tmp_path):
+    """The one model that would pass the gate by construction is refused.
+
+    Quantile mapping forces the pixel distribution to be identical at every
+    mu, which makes the threshold-crossing rate mu-independent by
+    construction -- the gate would then measure nothing.  Only the minimal
+    AFT-per-quantile extension is pre-registered.
+    """
+    raw = yaml.safe_load(CONFIG_PATH.read_text())
+    raw["preregistered"]["second_attempt"]["model"] = "quantile_mapping"
+    p = tmp_path / "circular.yaml"
+    p.write_text(yaml.safe_dump(raw))
+    with pytest.raises(ValueError, match="by construction"):
+        load_config(p, reload=True)
+
+
+def test_rejects_a_second_attempt_with_no_signal_recovery_floor(tmp_path):
+    """Passing the gate is only half the criterion; the other half is binding."""
+    raw = yaml.safe_load(CONFIG_PATH.read_text())
+    del raw["preregistered"]["second_attempt"]["signal_recovery_min"]
+    p = tmp_path / "half.yaml"
+    p.write_text(yaml.safe_dump(raw))
+    with pytest.raises(ValueError, match="signal_recovery_min"):
+        load_config(p, reload=True)
+
+    raw = yaml.safe_load(CONFIG_PATH.read_text())
+    raw["preregistered"]["second_attempt"]["signal_recovery_min"] = 0.0
+    p = tmp_path / "zero.yaml"
+    p.write_text(yaml.safe_dump(raw))
+    with pytest.raises(ValueError, match="signal_recovery_min"):
+        load_config(p, reload=True)
+
+
+def test_the_second_attempt_did_not_move_the_gate_threshold():
+    """gate_max_sigma must be what the FIRST attempt committed: 1.0.
+
+    The cheapest way to pass a failed gate is to move it.  This pins it.
+    """
+    assert load_config().preregistered.gate_max_sigma == 1.0
+
+
+def test_adding_the_second_attempt_block_did_not_restamp_W3(tmp_path):
+    """preregistered: is a block every workstream adds to (hard rule 12).
+
+    PHOTOMETRY_SECTIONS must name LEAVES, so that registering W3b's constants
+    cannot declare the W3 cube, epsilon or gate stale.  This is the property
+    that let W3b be pre-registered at all without re-running 93 minutes of gate.
+    """
+    from stereo_butterflai.config import (PHOTOMETRY_Q_SECTIONS,
+                                          PHOTOMETRY_SECTIONS, section_hash)
+    raw = yaml.safe_load(CONFIG_PATH.read_text())
+    before = section_hash(raw, PHOTOMETRY_SECTIONS)
+
+    raw["preregistered"]["second_attempt"]["signal_recovery_min"] = 0.9
+    raw["preregistered"]["a_future_workstream_constant"] = 17
+    after = section_hash(raw, PHOTOMETRY_SECTIONS)
+    assert before == after, "a preregistered edit restamped W3's products"
+
+    # ...but W3b's own key DOES move, because it reads that block.
+    assert (section_hash(raw, PHOTOMETRY_Q_SECTIONS)
+            != section_hash(yaml.safe_load(CONFIG_PATH.read_text()),
+                            PHOTOMETRY_Q_SECTIONS))
