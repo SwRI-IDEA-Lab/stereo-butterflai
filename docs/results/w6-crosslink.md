@@ -9,12 +9,13 @@ the μ systematic W5 left on the table **removed**.
 W6 staled nothing.
 
 > **Corrected 2026-12-16 — read §7 before quoting the leakage table.**
-> Defect **D34**: the two `frac_m` columns there are not on one scale, so
+> Defect **D34**: the two `frac_m` columns there were not on one scale, so
 > `strict`'s μ conditioning costs **+15%, not +68%**, and
-> `dominant_parent`'s costs **nothing**. The σ values, every sign and every
-> verdict stand. In the same check the shuffle null was tested against
+> `dominant_parent`'s costs **nothing**. The table has been **restated on a
+> common denominator** at the PI's direction; quote **`frac_m_ref`**. The σ
+> values, every sign and every verdict stand. In the same check the shuffle null was tested against
 > **D33** and holds (0.0380 rejection where 0.0500 is nominal, on 500
-> null datasets). `verify_w6.py` is now **44 checks, 0 failed**.
+> null datasets). `verify_w6.py` is now **48 checks, 0 failed**.
 
 Every number below is printed by
 [`w6_report_numbers.py`](../../pipelines/w6_report_numbers.py) or
@@ -400,14 +401,30 @@ side**, because the far side is where limb-like geometry lives. Under
 
 **Significance is a shuffle null, not a Poisson floor — see §9, defect D30.**
 
-| quantity | policy | frac_m (m = 3) | σ (shuffle) | p |
-|---|---|---|---|---|
-| raw score | `dominant_parent` | 3.52% | −0.37 | 0.61 |
-| μ-residual | `dominant_parent` | 4.10% | −0.35 | 0.60 |
-| raw score | `strict` | 8.33% | **+6.18** | 0.0000 |
-| **μ-residual** | **`strict`** | **14.00%** | **+7.40** | **0.0000** |
+**Restated on a common denominator, by the PI's decision of 2026-12-16
+(defect D34).** `frac_m_ref` divides both rows of a policy by the **raw**
+profile's level, so the pair is comparable; `frac_m` divides each row by its
+own, and residualising moves that level. `frac_m` is kept in the table and in
+the stored product — a measurement is not deleted for being the wrong one to
+quote — but **`frac_m_ref` is the column to read**.
 
-**Under `dominant_parent` there is no leakage. Under `strict` there is.**
+| quantity | policy | **m = 3 (`frac_m_ref`)** | *(`frac_m`, superseded)* | σ (shuffle) | p |
+|---|---|---:|---:|---:|---:|
+| raw score | `dominant_parent` | 3.52% | 3.52% | −0.37 | 0.61 |
+| μ-residual | `dominant_parent` | **3.54%** | *4.10%* | −0.35 | 0.60 |
+| raw score | `strict` | 8.33% | 8.33% | **+6.18** | 0.0000 |
+| **μ-residual** | **`strict`** | **9.60%** | *14.00%* | **+7.40** | **0.0000** |
+
+**Under `dominant_parent` there is no leakage, and μ conditioning changes
+nothing at all** — the amplitude moves +0.4%, and the whole of the superseded
+3.52% → 4.10% was the denominator. **Under `strict` there is leakage, and μ
+conditioning makes it worse by +15%, not by +68%.**
+
+`σ`, `p`, `amp_m` and every sign are **unchanged**: they are computed before
+any division, so the restatement moves no verdict. Every pre-existing column
+of `score_leakage_w6.parquet` is bit-identical after the re-run, and the
+144-row per-bin profile is unchanged; the table gained `frac_m_ref` and
+`reference_mean` and lost nothing.
 
 > #### CORRECTION, 2026-12-16 — defect D34. The two `frac_m` columns above are not on one scale.
 >
@@ -434,11 +451,13 @@ side**, because the far side is where limb-like geometry lives. Under
 > `σ(shuffle)` are computed *before* the division, so **+6.18σ and +7.40σ
 > stand**, the sign of every row stands, `dominant_parent` is still not
 > significant and `strict` still is. The leakage still decides nothing and
-> still goes to W9 as a selection effect. Whether to restate the table on a
-> common denominator is the PI's call; it has not been restated here.
-> `leakage_profile` now takes `reference_mean` and returns `frac_m_ref`,
-> with the stored output unchanged. See
-> [`pipelines/check_leakage_null.py`](../../pipelines/check_leakage_null.py) §4.
+> still goes to W9 as a selection effect.
+>
+> **The PI restated the table on a common denominator on 2026-12-16**, and
+> the table above is the restated one. `frac_m` is kept beside `frac_m_ref`
+> rather than replaced. See
+> [`pipelines/check_leakage_null.py`](../../pipelines/check_leakage_null.py) §4
+> for the decomposition this came from.
 
 > #### AND THE SHUFFLE NULL WAS CHECKED, after D33, and it holds.
 >
@@ -584,8 +603,8 @@ project is defect D22's shape.
   W4 recorded it.
 - **Adopting `purity_local`.** Reported at 398 against 114, decides nothing,
   and switching is the PI's.
-- **Resolving the `strict` leakage.** 14.00% at 7.4σ is measured, reported
-  and carried to W9 as a selection effect. It is not a reason to prefer a
+- **Resolving the `strict` leakage.** 9.60% at 7.4σ (§7, restated) is
+  measured, reported and carried to W9 as a selection effect. It is not a reason to prefer a
   policy and it re-opens no gate.
 - **Re-publishing W4's recall.** The corrected 0.9434 / 0.5390 are stated
   here, in the workstream that measured them, as estimator corrections that
@@ -604,5 +623,9 @@ project is defect D22's shape.
    allows an empty table because a small population is a **result** — but 5
    pairs is small enough that it may belong in the paper as a worked
    demonstration rather than as a catalogue.
-3. **Does the `strict` leakage change what W9's null must preserve?** 14.00%
-   at 7.4σ is larger than anything W5 reported outside births.
+3. **Does the `strict` leakage change what W9's null must preserve?** 9.60%
+   at 7.4σ (§7, restated on a common denominator — the superseded figure was
+   14.00%). The σ is what makes it hard to dismiss, not the percentage: it is
+   unchanged by the restatement, and it is larger than anything W5 reported
+   outside births. **The comparison with W5's 14.92% is withdrawn** — that is
+   a count-normalised quantity and this one is not.

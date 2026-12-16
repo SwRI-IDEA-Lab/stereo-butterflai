@@ -255,7 +255,13 @@ def leakage_figure(lk, prof=None, *, mode="light"):
 
     ax = axes[0]
     labels = [f"{r.quantity}\n{r.policy}" for r in lk.itertuples(index=False)]
-    vals = 100 * lk["frac_m"].to_numpy(dtype=float)
+    # frac_m_ref, not frac_m: both rows of a policy are then divided by the
+    # RAW profile's level, so the bars are on one scale.  Plotting frac_m
+    # drew the residual bar 68% taller than its amplitude warranted, which
+    # is defect D34 made into a picture.
+    # NOT `col`: that name is the palette's categorical list, used below.
+    frac_col = "frac_m_ref" if "frac_m_ref" in lk.columns else "frac_m"
+    vals = 100 * lk[frac_col].to_numpy(dtype=float)
     cols = [STATUS["warning"] if "raw" in q else col[0]
             for q in lk["quantity"]]
     ax.barh(range(len(vals)), vals, 0.6, color=cols)
@@ -264,7 +270,9 @@ def leakage_figure(lk, prof=None, *, mode="light"):
                 fontsize=7)
     ax.set_yticks(range(len(vals)))
     ax.set_yticklabels(labels, fontsize=7)
-    ax.set_xlabel("m = 3 amplitude, % of the mean")
+    ax.set_xlabel("m = 3 amplitude, % of the RAW profile's mean"
+                  if frac_col == "frac_m_ref"
+                  else "m = 3 amplitude, % of the mean")
     ax.set_title("REPORTED, NOT A GATE")
     ax.grid(alpha=0.25, lw=0.5, axis="x")
 
@@ -285,9 +293,11 @@ def leakage_figure(lk, prof=None, *, mode="light"):
     ax.grid(alpha=0.25, lw=0.5)
 
     caption(fig, "Mitigation 3: after conditioning on emission angle, does "
-                 "the score still depend on longitude - L0? Same machinery as "
-                 "W3's gate and W5's events, so the number is comparable to "
-                 "0.60% (detections) and 14.92% (births). It DECIDES NOTHING "
+                 "the score still depend on longitude - L0? Both bars of a "
+                 "policy share the RAW profile's denominator, so the pair is "
+                 "comparable (D34); they are NOT comparable with W5's "
+                 "count-normalised events, and that comparison is withdrawn. "
+                 "The sigma is unaffected by the choice. It DECIDES NOTHING "
                  "-- a selection effect handed to W9.", mode)
     return fig
 

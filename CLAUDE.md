@@ -268,7 +268,7 @@ pipelines/
   correct_drift_mu.py        W6 stage 6: the mu systematic removed, and the
                              corrected profile.  Publishes NO rotation rate
   run_w6.sh                  the whole W6 chain, detachable
-  verify_w6.py               44 cross-checks against things W6 did not write
+  verify_w6.py               48 cross-checks against things W6 did not write
   w6_report_numbers.py       every number in the W6 report
   make_w6_figures.py         the W6 figure set k01-k07
   probe_splitting_signals.py which signal could split a blended region?
@@ -322,8 +322,8 @@ and [w6-crosslink.md](docs/results/w6-crosslink.md).
 > **3160 blended pair-epochs, 1199 pair-runs, 29 928 control rows**, over the
 > product set and the promoted set as a partial answer key.
 > `verify_pngs.py` **15 checks, 0 failed** over the complete 15 536-file PNG
-> mirror; **403 tests pass**; `verify_w4.py` 50/0, `verify_w5.py` 37/0 and
-> `verify_w6.py` **44/0** still pass -- the probe staled nothing.
+> mirror; **405 tests pass**; `verify_w4.py` 50/0, `verify_w5.py` 37/0 and
+> `verify_w6.py` **48/0** still pass -- the probe staled nothing.
 >
 > **Arm A (spatial topology) separates; Arms B and C do not.** Against the
 > different-envelope control matched on separation and mu, the saddle depth
@@ -410,11 +410,14 @@ and [w6-crosslink.md](docs/results/w6-crosslink.md).
 >
 > **NO VERDICT MOVES.** `amp_m` and `sigma_shuffle` are computed BEFORE the
 > division, every sign stands, `strict` still leaks and `dominant_parent`
-> still does not. `leakage_profile` gains `reference_mean` -> `frac_m_ref`
-> with **stored output unchanged**; the correction is in
-> `docs/results/w6-crosslink.md` section 7 and `verify_w6.py` is **44
-> checks** (3 new). Restating the table is the PI's call and has NOT been
-> done.
+> still does not.
+>
+> **PI DECISION 2026-12-16: THE TABLE IS RESTATED on `frac_m_ref`**, the
+> raw profile's level, which both rows of a policy share. `frac_m` is KEPT
+> beside it in the stored product -- a measurement is not deleted for being
+> the wrong one to quote. The re-run left **every pre-existing column
+> bit-identical** and the 144-row per-bin profile unchanged; the table
+> gained two columns and lost none. `verify_w6.py` is **48 checks**.
 >
 > **WHAT SURVIVES IS THE OTHER TAIL, and it argues AGAINST splitting.**
 > Excess over the phase-randomised null at p < 0.05, in points: apart
@@ -483,7 +486,7 @@ and [w6-crosslink.md](docs/results/w6-crosslink.md).
 >
 > **127 764 link rows over 18 track sets, 41 distinct recurrence assertions
 > of which 5 pairs survive at the product set, 28 237 scored tracks.**
-> `verify_w6.py` **44
+> `verify_w6.py` **48
 > checks, 0 failed**; **355 tests pass** (43 new). `verify_w4.py` 50/0 and
 > `verify_w5.py` 37/0 still pass -- W6 staled nothing, and the track hash is
 > still `e406c120`. The plan is [docs/plans/w6.md](docs/plans/w6.md); the
@@ -946,7 +949,8 @@ a column (`crosslink/recurrence.py` and `catalog/recurrence_schema.py`), the
 out-of-sample sunspot-likelihood score (`crosslink/score.py`), the three
 mandatory mitigations with a shuffle null (`crosslink/leakage.py`), the
 emission-angle correction (`track/drift_mu.py`), six detachable stages,
-`verify_w6.py` (**44 checks, 0 failed**, 3 added by the D34 check), 43 new tests, the figure set
+`verify_w6.py` (**48 checks, 0 failed**, 7 added by D34 and its
+restatement), 43 new tests, the figure set
 `k01`-`k07`, and the two defects D29 and D30 above.
 
 Not done in W6, deliberately: the sunspot-versus-plage drift comparison (W10 —
@@ -954,8 +958,8 @@ W6 removes the systematic that blocked it and publishes no rate); any survival
 claim (W10, and it needs `survival_definition` changed first); choosing which
 catalogue W9's longitude statistic runs on (still open, as W4 recorded it);
 adopting `purity_local` (reported at 398 against 114, decides nothing);
-resolving the `strict` leakage (measured at 14.00% / 7.4σ, carried to W9 as a
-selection effect, re-opens no gate); and re-publishing W4's report with the
+resolving the `strict` leakage (measured at 9.60% / 7.4σ after D34's
+restatement, carried to W9 as a selection effect, re-opens no gate); and re-publishing W4's report with the
 corrected recall — the corrections are stated in the W6 report, in the
 workstream that measured them.
 
@@ -975,7 +979,7 @@ python pipelines/w3_report_numbers.py        # every number in both W3 reports
 python pipelines/verify_w4.py                # 50 cross-checks incl. the W3b gate transfer
 python pipelines/verify_w5.py                # 37 cross-checks on the lineage and the drift
 python pipelines/w5_report_numbers.py        # every number in the W5 report
-python pipelines/verify_w6.py                # 44 cross-checks on the cross-link and the score
+python pipelines/verify_w6.py                # 48 cross-checks on the cross-link and the score
 python pipelines/w6_report_numbers.py        # every number in the W6 report
 python pipelines/probe_splitting_signals.py  # the splitting diagnostic, Arms A/B/C
 python pipelines/probe_splitting_channels.py # Arm D, gated on the 304 PNG

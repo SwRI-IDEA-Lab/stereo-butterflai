@@ -195,3 +195,43 @@ def test_leakage_profile_offers_a_fixed_denominator_and_changes_nothing():
         assert a[k] == b[k] or (np.isnan(a[k]) and np.isnan(b[k])), k
     assert np.isclose(b["frac_m_ref"], b["amp_m"] / 0.5)
     assert ta.equals(tb)
+
+
+def test_the_restated_table_puts_the_comparable_column_first():
+    """D34's restatement, pinned at the schema.
+
+    `frac_m_ref` is the column to quote and `frac_m` is kept beside it --
+    a measurement is not deleted for being the wrong one, which is the rule
+    `survived_transit` set under D26. Both must be present, and the
+    comparable one must come first, because the order a reader meets them
+    in is part of the guard.
+    """
+    from stereo_butterflai.crosslink.leakage import LEAKAGE_COLUMNS
+
+    assert "frac_m_ref" in LEAKAGE_COLUMNS, "the restated column is gone"
+    assert "frac_m" in LEAKAGE_COLUMNS, "the superseded column was deleted"
+    assert (LEAKAGE_COLUMNS.index("frac_m_ref")
+            < LEAKAGE_COLUMNS.index("frac_m")), \
+        "frac_m_ref must precede frac_m: it is the one to quote"
+
+
+def test_a_raw_row_is_unmoved_by_being_given_its_own_denominator():
+    """The restatement must not restate the row that sets the scale.
+
+    `frac_m_ref` on the raw profile is `frac_m` on the raw profile, by
+    construction -- if that ever stops holding, the two columns are no
+    longer a before/after pair and the table says something else.
+    """
+    from stereo_butterflai.crosslink import leakage as LK
+
+    rng = np.random.default_rng(11)
+    n = 2500
+    lon = rng.uniform(0, 360, size=n)
+    l0 = rng.uniform(0, 360, size=n)
+    rot = rng.integers(0, 15, size=n)
+    v = rng.beta(0.6, 4.0, size=n)
+
+    st, _ = LK.leakage_profile(v, lon, l0, rot, n_shuffle=20, seed=3)
+    st2, _ = LK.leakage_profile(v, lon, l0, rot, n_shuffle=20, seed=3,
+                                reference_mean=st["mean_bin"])
+    assert np.isclose(st2["frac_m_ref"], st["frac_m"])

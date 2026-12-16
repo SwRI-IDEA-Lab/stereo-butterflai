@@ -405,16 +405,35 @@ def main() -> int:                                      # noqa: C901
             moved = float(res.mean_bin) / float(lk_raw.mean_bin) - 1.0
             common = float(res.amp_m) / float(lk_raw.mean_bin)
             check(f"D34: {pol}'s raw and residual frac_m are NOT on one "
-                  "scale, and the report says so",
+                  "scale, and the table is restated",
                   abs(moved) > 0.05,
                   f"the denominator moves {moved:+.1%} between the rows; "
                   f"on the raw one the residual reads {common:.4f}, not "
                   f"{float(res.frac_m):.4f} -- amp_m and sigma_shuffle are "
                   "computed before the division and are unaffected")
-        check("D34's correction is recorded in the W6 report",
-              "D34" in (ROOT / "docs" / "results"
-                        / "w6-crosslink.md").read_text(),
-              "a number that is superseded must say so where it is read")
+            # The restatement, checked rather than trusted: frac_m_ref must
+            # be the amplitude over the RAW row's level for BOTH rows, so
+            # the pair is on one scale and the raw row is unmoved.
+            check(f"D34: {pol}'s frac_m_ref is on the raw profile's level",
+                  (np.isclose(float(lk_raw.frac_m_ref),
+                              float(lk_raw.frac_m))
+                   and np.isclose(float(res.frac_m_ref), common)
+                   and np.isclose(float(res.reference_mean),
+                                  float(lk_raw.mean_bin))),
+                  f"raw {float(lk_raw.frac_m_ref):.4f} (unmoved), residual "
+                  f"{float(res.frac_m_ref):.4f} on denominator "
+                  f"{float(res.reference_mean):.4f}")
+            check(f"D34: {pol}'s superseded frac_m is KEPT, not deleted",
+                  "frac_m" in lk.columns and np.isfinite(float(res.frac_m)),
+                  "a measurement is not deleted for being the wrong one to "
+                  "quote (the rule survived_transit set, D26)")
+        check("D34's restatement is recorded in the W6 report, with the "
+              "superseded figure beside it",
+              all(s in (ROOT / "docs" / "results"
+                        / "w6-crosslink.md").read_text()
+                  for s in ("D34", "frac_m_ref", "9.60%", "14.00%")),
+              "a number that is superseded must say so where it is read, "
+              "and the reader must be able to find the old one")
 
     # === 12 =================================================================
     say("\n=== 12. the measured drift is still an OUTPUT (hard rules 7, 15) ===")

@@ -135,16 +135,36 @@ def main() -> int:
         resid = LK.residualise_on_mu(d["score"].to_numpy(dtype=float),
                                      d["mu_centroid_mean"].to_numpy(dtype=float),
                                      bins=mu_bins())
+        # DEFECT D34, and the PI's decision of 2026-12-16.  `frac_m` divides
+        # by the profile's OWN level, and residualising moves that level: it
+        # subtracts a per-mu-bin MEDIAN from a bounded, heavily skewed score,
+        # so the residual's mean is the distribution's mean-minus-median --
+        # its skew -- and not a level at all.  The two rows were therefore
+        # never on one scale, and `strict`'s published 8.33% -> 14.00% was
+        # mostly a 31% fall in the denominator.
+        #
+        # `frac_m_ref` fixes the denominator at the RAW profile's level, so
+        # the pair can be compared and so the residual amplitude is a
+        # fraction of the typical score, which is a quantity.  `frac_m` is
+        # KEPT beside it verbatim: a measurement is not deleted for being
+        # the wrong one to quote, and the W6 report prints both.
+        ref_mean: float | None = None
         for name, vals in (("score_raw", d["score"].to_numpy(dtype=float)),
                            ("score_mu_residual", resid)):
             try:
                 st, table = LK.leakage_profile(vals, lon, l0[pos], rot,
-                                               n_bins=n_bins, mode=mode)
+                                               n_bins=n_bins, mode=mode,
+                                               reference_mean=ref_mean)
             except ValueError as exc:
                 print(f"    {name}: {exc}")
                 continue
+            if ref_mean is None:                 # the RAW row sets the scale
+                ref_mean = float(st["mean_bin"])
+                st["frac_m_ref"] = st["frac_m"]
             rows.append({"quantity": name, "policy": pol, "set_tag": tag,
                          "n": int(len(d)), "frac_m": st["frac_m"],
+                         "frac_m_ref": st["frac_m_ref"],
+                         "reference_mean": ref_mean,
                          "amp_m": st["amp_m"], "mean_bin": st["mean_bin"],
                          "sigma_shuffle": st["sigma_shuffle"],
                          "p_shuffle": st["p_shuffle"],
@@ -173,14 +193,24 @@ def main() -> int:
     print("  means nothing (defect D30).  The null permutes longitudes WITHIN")
     print("  each rotation, so the score distribution and every bin's")
     print("  occupancy survive and only the score-to-longitude pairing breaks.")
-    print(f"    {'quantity':20s} {'policy':16s} {'n':>7s} {'frac_m':>9s} "
-          f"{'sigma':>8s} {'p':>8s}")
+    print(f"    {'quantity':20s} {'policy':16s} {'n':>7s} "
+          f"{'frac_m_ref':>11s} {'frac_m':>9s} {'sigma':>8s} {'p':>8s}")
     for r in res.itertuples(index=False):
         print(f"    {r.quantity:20s} {r.policy:16s} {r.n:7d} "
-              f"{r.frac_m:9.4f} {r.sigma_shuffle:8.2f} {r.p_shuffle:8.4f}")
-    print("\n  frac_m is comparable by construction to W5's event table: all")
-    print("  detections 0.0060, births 0.1492.  A residual that still carries")
-    print("  m = 3 is leakage the mu conditioning could not absorb.")
+              f"{r.frac_m_ref:11.4f} {r.frac_m:9.4f} "
+              f"{r.sigma_shuffle:8.2f} {r.p_shuffle:8.4f}")
+    print("\n  QUOTE frac_m_ref, NOT frac_m (defect D34).  Both rows of a")
+    print("  policy divide frac_m_ref by the RAW profile's level, so the pair")
+    print("  is comparable; frac_m divides each row by its own level, and")
+    print("  residualising moves that level -- a residual's mean is the")
+    print("  score distribution's SKEW, not a profile level.  frac_m is kept")
+    print("  because a measurement is not deleted for being the wrong one to")
+    print("  quote.  amp_m and sigma_shuffle precede any division and are")
+    print("  unaffected by either choice.")
+    print("\n  frac_m_ref is on a mean-score denominator.  W5's event table")
+    print("  (all detections 0.0060, births 0.1492) is on a mean-COUNT one,")
+    print("  so the two are NOT the same quantity and must not be set side")
+    print("  by side -- that comparison is withdrawn.")
     print("\n  THIS DECIDES NOTHING (conventions section 9).  It is carried to")
     print("  W9 as a selection effect, and `decides` is False on every row.")
 

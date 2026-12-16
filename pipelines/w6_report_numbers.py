@@ -222,12 +222,18 @@ def main() -> int:                                      # noqa: C901
 
     head("5.  stage 5 -- the three mandatory mitigations")
     lk = pd.read_parquet(leakage_path())
-    print(f"{'quantity':20s} {'policy':16s} {'frac_m':>9s} {'sigma':>8s} "
-          f"{'p':>8s}")
+    print(f"{'quantity':20s} {'policy':16s} {'frac_m_ref':>11s} "
+          f"{'frac_m':>9s} {'sigma':>8s} {'p':>8s}")
     for r in lk.itertuples(index=False):
-        print(f"{r.quantity:20s} {r.policy:16s} {r.frac_m:9.4f} "
-              f"{r.sigma_shuffle:8.2f} {r.p_shuffle:8.4f}")
-    print("for comparison, W5's events: all detections 0.0060, births 0.1492")
+        print(f"{r.quantity:20s} {r.policy:16s} {r.frac_m_ref:11.4f} "
+              f"{r.frac_m:9.4f} {r.sigma_shuffle:8.2f} {r.p_shuffle:8.4f}")
+    print("QUOTE frac_m_ref (defect D34): both rows of a policy are divided")
+    print("by the RAW profile's level, so the pair is comparable.  frac_m")
+    print("divides each row by its own, and residualising MOVES that level.")
+    print("mu conditioning costs strict +15.3% of its amplitude, not +68%,")
+    print("and dominant_parent +0.4%.  sigma is unaffected either way.")
+    print("NOT comparable with W5's events (0.0060, 0.1492): those divide by")
+    print("a mean COUNT per bin.  That comparison is withdrawn.")
     print("every row carries decides = False")
 
     head("6.  stage 6 -- the emission-angle systematic, removed")

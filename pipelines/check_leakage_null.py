@@ -17,7 +17,7 @@ m = 3 amplitude of the binned mean score.  That is a different structure
 from D33's, so D33 does not transfer automatically.  But the same failure
 mode applies if the shuffled unit has internal structure the shuffle
 destroys -- here, tracks near each other in observer-frame longitude having
-similar scores.  W6 reports `strict` leaking at 14.00% and **7.40 sigma**
+similar scores.  W6 reported `strict` leaking at 14.00% and **7.40 sigma**
 and carries that to W9, so whether that sigma is real is worth knowing.
 
 WHAT IS RUN.  Three things, in the order that makes the answer readable:
@@ -314,8 +314,9 @@ def main() -> int:
           f"at the very bottom of that sweep.")
     print("   CONCLUSION: D33's failure mode is PRESENT IN PRINCIPLE and "
           "ABSENT IN FACT.\n   W6's 6.18 and 7.40 sigma are not inflated "
-          "by it.  The 14.00% IS inflated,\n   by section 4's denominator, "
-          "which is a different problem.")
+          "by it.  The 14.00% WAS inflated,\n   by section 4's denominator, "
+          "which is a different problem -- and the PI\n   restated the "
+          "table on 2026-12-16, so W6 now publishes 9.60% there.")
     print(f"\n-> {xl_dir() / 'leakage_null_check.parquet'}")
     return 0
 

@@ -55,9 +55,11 @@ from ..photometry import gate
 __all__ = ["LEAKAGE_COLUMNS", "residualise_on_mu", "leakage_profile",
            "near_limb_calibration"]
 
-LEAKAGE_COLUMNS = ("quantity", "n", "frac_m", "amp_m", "mean_bin",
-                   "sigma_shuffle", "p_shuffle", "null_amp_mean",
-                   "null_amp_sd", "n_rotations", "decides")
+#: `frac_m_ref` precedes `frac_m` deliberately: it is the one to quote
+#: (defect D34), and the order a reader meets them in is part of the guard.
+LEAKAGE_COLUMNS = ("quantity", "n", "frac_m_ref", "frac_m", "reference_mean",
+                   "amp_m", "mean_bin", "sigma_shuffle", "p_shuffle",
+                   "null_amp_mean", "null_amp_sd", "n_rotations", "decides")
 
 
 def residualise_on_mu(score: np.ndarray, mu: np.ndarray, *,
