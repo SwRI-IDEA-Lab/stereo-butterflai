@@ -140,3 +140,58 @@ def test_on_UNRELATED_autocorrelated_series_the_epoch_null_over_rejects():
     assert r_ft < 0.10, (
         f"the phase-randomised null should be near nominal, got {r_ft:.3f}")
     assert r_ft < r_epoch / 2
+
+
+# ------------------------------------------------- D34: the denominator trap
+
+def test_a_fractional_amplitude_is_not_comparable_across_a_residualisation():
+    """D34, as arithmetic rather than as a warning.
+
+    `frac_m` divides by the profile's own level, and `residualise_on_mu`
+    subtracts a per-bin MEDIAN from a bounded, skewed score -- so the
+    residual's mean is the distribution's mean-minus-median, its skew, and
+    not a level. The published W6 move 8.33% -> 14.00% is mostly that
+    denominator: on a fixed one it is 8.33% -> 9.60%.
+    """
+    from stereo_butterflai.crosslink import leakage as LK
+
+    rng = np.random.default_rng(4)
+    n = 4000
+    score = rng.beta(0.6, 4.0, size=n)              # bounded and skewed
+    mu = rng.uniform(0.2, 1.0, size=n)
+    bins = np.linspace(0.0, 1.0, 9)
+    resid = LK.residualise_on_mu(score, mu, bins=bins)
+
+    assert np.isclose(np.median(resid), 0.0, atol=0.02), \
+        "residualising by the median must centre the MEDIAN, not the mean"
+    assert resid.mean() > 0.5 * (score.mean() - np.median(score)), \
+        "the residual's MEAN survives as the distribution's skew"
+    assert resid.mean() < score.mean(), \
+        "so dividing by it inflates any fractional amplitude"
+
+
+def test_leakage_profile_offers_a_fixed_denominator_and_changes_nothing():
+    """`reference_mean` is opt-in: the default output must be untouched.
+
+    A diagnostic may not move a stored W6 product. The guard is that the
+    extra keys appear only when asked for, and that nothing else does.
+    """
+    from stereo_butterflai.crosslink import leakage as LK
+
+    rng = np.random.default_rng(8)
+    n = 3000
+    lon = rng.uniform(0, 360, size=n)
+    l0 = rng.uniform(0, 360, size=n)
+    rot = rng.integers(0, 20, size=n)
+    v = rng.beta(0.6, 4.0, size=n)
+
+    a, ta = LK.leakage_profile(v, lon, l0, rot, n_shuffle=30, seed=1)
+    b, tb = LK.leakage_profile(v, lon, l0, rot, n_shuffle=30, seed=1,
+                               reference_mean=0.5)
+    assert "frac_m_ref" not in a and "reference_mean" not in a, \
+        "the default output must not grow new keys"
+    assert set(b) - set(a) == {"frac_m_ref", "reference_mean"}
+    for k in a:
+        assert a[k] == b[k] or (np.isnan(a[k]) and np.isnan(b[k])), k
+    assert np.isclose(b["frac_m_ref"], b["amp_m"] / 0.5)
+    assert ta.equals(tb)

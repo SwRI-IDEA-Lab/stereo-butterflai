@@ -388,6 +388,33 @@ def main() -> int:                                      # noqa: C901
               "the bin value is a mean probability of order 0.1, so the "
               "square root of a count is the square root of a probability "
               "and means nothing (defect D30)")
+        # D34.  frac_m divides by the profile's own level, and
+        # residualise_on_mu MOVES that level, so the raw and residual rows
+        # are not on one scale.  This does not correct the stored number --
+        # that is the PI's -- it refuses to let the decomposition be
+        # forgotten, by failing if it stops being true.
+        for pol in sorted(set(lk["policy"])):
+            g = lk[lk["policy"] == pol].set_index("quantity")
+            if not {"score_raw", "score_mu_residual"} <= set(g.index):
+                continue
+            # NOT `raw`: that name is the parsed config later in this
+            # function, and shadowing it made section_hash fail three
+            # hundred lines away with a numpy ufunc error.
+            lk_raw = g.loc["score_raw"]
+            res = g.loc["score_mu_residual"]
+            moved = float(res.mean_bin) / float(lk_raw.mean_bin) - 1.0
+            common = float(res.amp_m) / float(lk_raw.mean_bin)
+            check(f"D34: {pol}'s raw and residual frac_m are NOT on one "
+                  "scale, and the report says so",
+                  abs(moved) > 0.05,
+                  f"the denominator moves {moved:+.1%} between the rows; "
+                  f"on the raw one the residual reads {common:.4f}, not "
+                  f"{float(res.frac_m):.4f} -- amp_m and sigma_shuffle are "
+                  "computed before the division and are unaffected")
+        check("D34's correction is recorded in the W6 report",
+              "D34" in (ROOT / "docs" / "results"
+                        / "w6-crosslink.md").read_text(),
+              "a number that is superseded must say so where it is read")
 
     # === 12 =================================================================
     say("\n=== 12. the measured drift is still an OUTPUT (hard rules 7, 15) ===")

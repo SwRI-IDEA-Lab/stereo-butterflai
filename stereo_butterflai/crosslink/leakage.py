@@ -85,7 +85,9 @@ def residualise_on_mu(score: np.ndarray, mu: np.ndarray, *,
 def leakage_profile(values: np.ndarray, lon: np.ndarray, l0: np.ndarray,
                     rotation: np.ndarray, *, n_bins: int = 36,
                     mode: int = 3, n_shuffle: int = 400,
-                    seed: int = 6) -> tuple[dict, pd.DataFrame]:
+                    seed: int = 6,
+                    reference_mean: float | None = None
+                    ) -> tuple[dict, pd.DataFrame]:
     """Profile a per-track QUANTITY in observer-frame longitude, and score it.
 
     ``values`` is averaged into the longitude bins rather than counted, so
@@ -108,9 +110,25 @@ def leakage_profile(values: np.ndarray, lon: np.ndarray, l0: np.ndarray,
     is the same logic as W9's aperture-preserving null, at one-statistic
     scale.
 
-    Returns ``(statistic, per-bin profile)``.  ``frac_m`` is directly
-    comparable to every other m = 3 in the project because it is the same
-    quantity: the mode's amplitude as a fraction of the profile mean.
+    Returns ``(statistic, per-bin profile)``.  ``frac_m`` is the mode's
+    amplitude as a fraction of the profile mean.
+
+    **``frac_m`` IS NOT COMPARABLE ACROSS A RESIDUALISATION (defect D34).**
+    It divides by ``mean_bin``, the profile's own level, and
+    :func:`residualise_on_mu` moves that level: subtracting a per-bin MEDIAN
+    from a bounded, heavily skewed score leaves a residual whose mean is the
+    distribution's mean-minus-median -- its skew -- and not a profile level
+    at all.  For ``strict`` the amplitude rises 15.3% while the denominator
+    falls 31.4%, so ``frac_m`` reads 8.33% -> 14.00% where a common
+    denominator gives 8.33% -> 9.60%; for ``dominant_parent`` the published
+    3.52% -> 4.10% is a 0.4% move in the amplitude and nothing else.  Pass
+    ``reference_mean`` -- the RAW profile's ``mean_bin`` -- to get
+    ``frac_m_ref`` on a fixed denominator, and compare THAT.  ``amp_m`` and
+    ``sigma_shuffle`` are computed before any division and are unaffected.
+
+    Never place a residual ``frac_m`` beside a count-normalised one (W5's
+    births 14.92%, all detections 0.60%): those divide by a mean count per
+    bin, which is a level.
     """
     v = np.asarray(values, dtype=float)
     ok = np.isfinite(v)
@@ -157,6 +175,12 @@ def leakage_profile(values: np.ndarray, lon: np.ndarray, l0: np.ndarray,
         "sigma_shuffle": (amp - nmu) / nsd if nsd else np.nan,
         "p_shuffle": float((null >= amp).mean()),
     }
+    if reference_mean is not None:
+        # On a FIXED denominator, so two rows of the same table can be
+        # compared.  Added only when asked for, so no stored product moves.
+        st["frac_m_ref"] = (amp / float(reference_mean)
+                            if reference_mean else float("nan"))
+        st["reference_mean"] = float(reference_mean)
     table = pd.DataFrame({
         "bin_centre": 0.5 * (edges[:-1] + edges[1:]),
         "n": np.bincount(idx, minlength=n_bins).astype(float),

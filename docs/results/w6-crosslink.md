@@ -8,6 +8,14 @@ the μ systematic W5 left on the table **removed**.
 (43 of them new). `verify_w4.py` 50/0 and `verify_w5.py` 37/0 still pass —
 W6 staled nothing.
 
+> **Corrected 2026-12-16 — read §7 before quoting the leakage table.**
+> Defect **D34**: the two `frac_m` columns there are not on one scale, so
+> `strict`'s μ conditioning costs **+15%, not +68%**, and
+> `dominant_parent`'s costs **nothing**. The σ values, every sign and every
+> verdict stand. In the same check the shuffle null was tested against
+> **D33** and holds (0.0380 rejection where 0.0500 is nominal, on 500
+> null datasets). `verify_w6.py` is now **44 checks, 0 failed**.
+
 Every number below is printed by
 [`w6_report_numbers.py`](../../pipelines/w6_report_numbers.py) or
 [`verify_w6.py`](../../pipelines/verify_w6.py). The plan written before the
@@ -399,10 +407,57 @@ side**, because the far side is where limb-like geometry lives. Under
 | raw score | `strict` | 8.33% | **+6.18** | 0.0000 |
 | **μ-residual** | **`strict`** | **14.00%** | **+7.40** | **0.0000** |
 
-**Under `dominant_parent` there is no leakage. Under `strict` there is, and
-conditioning on μ makes it worse, not better.** 14.00% is comparable to W5's
-most observer-locked event — births at 14.92% — and the project's detections
-as a whole sit at 0.60%.
+**Under `dominant_parent` there is no leakage. Under `strict` there is.**
+
+> #### CORRECTION, 2026-12-16 — defect D34. The two `frac_m` columns above are not on one scale.
+>
+> `frac_m` is `amp_m / mean_bin`, and `residualise_on_mu` **moves
+> `mean_bin`**: it subtracts a per-μ-bin *median* from a score bounded in
+> [0, 1] and heavily skewed (mean 0.1359, median 0.0421 under `strict`), so
+> the residual's mean is the distribution's mean-minus-median — its skew —
+> and not a profile level. Decomposed:
+>
+> | policy | amplitude | denominator | published | on a common denominator |
+> |---|---:|---:|---:|---:|
+> | `strict` | **+15.3%** | **−31.4%** | 8.33% → **14.00%** | 8.33% → **9.60%** |
+> | `dominant_parent` | +0.4% | −13.8% | 3.52% → 4.10% | 3.52% → **3.54%** |
+>
+> So **conditioning on μ does make `strict` worse, but by +15%, not +68%**,
+> and under `dominant_parent` it changes **nothing at all** — the published
+> +16.5% there is entirely the denominator.
+>
+> **The comparison with W5 in the original text was also between different
+> quantities** and is withdrawn: births at 14.92% and detections at 0.60%
+> are normalised by a mean *count* per bin, which is a level.
+>
+> **No verdict moves, and nothing here is a new measurement.** `amp_m` and
+> `σ(shuffle)` are computed *before* the division, so **+6.18σ and +7.40σ
+> stand**, the sign of every row stands, `dominant_parent` is still not
+> significant and `strict` still is. The leakage still decides nothing and
+> still goes to W9 as a selection effect. Whether to restate the table on a
+> common denominator is the PI's call; it has not been restated here.
+> `leakage_profile` now takes `reference_mean` and returns `frac_m_ref`,
+> with the stored output unchanged. See
+> [`pipelines/check_leakage_null.py`](../../pipelines/check_leakage_null.py) §4.
+
+> #### AND THE SHUFFLE NULL WAS CHECKED, after D33, and it holds.
+>
+> [D33](../known_dirt.md) found that an epoch-shuffle null is not a null for
+> two autocorrelated series. The same failure mode would apply here if the
+> unit this null shuffles — a track's observer-frame longitude bin, permuted
+> within its rotation — had internal structure the permutation destroys,
+> such as nearby tracks carrying similar scores.
+>
+> Measured, not argued. On **500 H0 datasets** built from the real marginals
+> with no m = 3 present, the null rejects **0.0380** where 0.0500 is nominal,
+> 95% CI **[0.0189, 0.0571]** — calibrated. Injecting spatial clustering
+> breaks it, and hard: at a measured clustering strength of 0.13 it rejects
+> 0.34, and at 0.57 it rejects 0.67. **The real data's clustering strength is
+> −0.0106** — none at all, at the bottom of that sweep, confirmed by a flat
+> semivariogram (0.0481 at |Δ| < 2° against 0.0476 at 120–180°).
+>
+> **D33's failure mode is present in principle and absent in fact. The 6.18σ
+> and 7.40σ are not inflated by it.**
 
 That the μ residual is *larger* than the raw score says the leakage is **not**
 a simple emission-angle effect that conditioning can absorb. The most likely

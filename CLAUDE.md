@@ -21,7 +21,7 @@ butterflai2. The scientific plan is [OUTLINE.md](OUTLINE.md) — **read §3
 |---|---|
 | [OUTLINE.md](OUTLINE.md) | the science, the twelve workstreams W0–W11, and the kill criterion |
 | [docs/conventions.md](docs/conventions.md) | **normative.** Coordinates, formats, pre-registration, machine limits |
-| [docs/known_dirt.md](docs/known_dirt.md) | D1–D33: every defect that can silently corrupt a result, and its guard |
+| [docs/known_dirt.md](docs/known_dirt.md) | D1–D34: every defect that can silently corrupt a result, and its guard |
 | [docs/results/w0-scaffolding.md](docs/results/w0-scaffolding.md) | **the W0 results report**, with figures: what the scaffolding measured while being built |
 | [docs/results/w1-harvest-ingest.md](docs/results/w1-harvest-ingest.md) | **the W1 results report**: the mirror, the cube, and what the full archive turned out to contain |
 | [docs/results/w4-detection.md](docs/results/w4-detection.md) | **the W4 results report**: the catalogue, the wrap measurement, KMAS recall, and **§9, the gated upgrade and the PROMOTE verdict** |
@@ -268,7 +268,7 @@ pipelines/
   correct_drift_mu.py        W6 stage 6: the mu systematic removed, and the
                              corrected profile.  Publishes NO rotation rate
   run_w6.sh                  the whole W6 chain, detachable
-  verify_w6.py               41 cross-checks against things W6 did not write
+  verify_w6.py               44 cross-checks against things W6 did not write
   w6_report_numbers.py       every number in the W6 report
   make_w6_figures.py         the W6 figure set k01-k07
   probe_splitting_signals.py which signal could split a blended region?
@@ -287,6 +287,9 @@ pipelines/
   probe_splitting_nulls.py   the 6-h tail against three AUTOCORRELATION-
                              PRESERVING nulls (D33).  Section 0 calibrates
                              every null on data built to have no signal
+  check_leakage_null.py      is W6's leakage shuffle a null?  D33's question
+                             asked of W6; found D34 instead.  CHANGES NO
+                             PUBLISHED NUMBER
   verify_pngs.py             the PNG mirror against the listing, the ledger,
                              SPICE and the FITS cadence
   make_splitting_figures.py  the probe figure set s01-s09
@@ -319,8 +322,8 @@ and [w6-crosslink.md](docs/results/w6-crosslink.md).
 > **3160 blended pair-epochs, 1199 pair-runs, 29 928 control rows**, over the
 > product set and the promoted set as a partial answer key.
 > `verify_pngs.py` **15 checks, 0 failed** over the complete 15 536-file PNG
-> mirror; **401 tests pass**; `verify_w4.py` 50/0, `verify_w5.py` 37/0 and
-> `verify_w6.py` 41/0 still pass -- the probe staled nothing.
+> mirror; **403 tests pass**; `verify_w4.py` 50/0, `verify_w5.py` 37/0 and
+> `verify_w6.py` **44/0** still pass -- the probe staled nothing.
 >
 > **Arm A (spatial topology) separates; Arms B and C do not.** Against the
 > different-envelope control matched on separation and mu, the saddle depth
@@ -383,6 +386,35 @@ and [w6-crosslink.md](docs/results/w6-crosslink.md).
 > to W6's leakage null, which was NOT checked** -- it permutes bin assignment
 > within a rotation and its statistic is a binned Fourier amplitude, a
 > different structure. That is an open question, not a finding.
+>
+> ### W6'S LEAKAGE NULL WAS CHECKED AGAINST D33, and it HOLDS. D34 found instead.
+>
+> `pipelines/check_leakage_null.py`. On **500 H0 datasets** from the real
+> marginals with no m = 3, the null rejects **0.0380** where 0.0500 is
+> nominal, 95% CI **[0.0189, 0.0571]**: calibrated. Injected clustering
+> breaks it -- 0.34 at measured strength 0.13, 0.67 at 0.57 -- but the real
+> data's strength is **-0.0106**, none at all (flat semivariogram, 0.0481
+> near against 0.0476 far). **D33's failure mode is present in principle and
+> ABSENT IN FACT; the 6.18 and 7.40 sigma are not inflated.**
+>
+> **DEFECT D34: a fractional amplitude is not comparable across a
+> residualisation.** `frac_m = amp_m / mean_bin`, and `residualise_on_mu`
+> MOVES `mean_bin`: subtracting a per-mu-bin MEDIAN from a bounded, skewed
+> score (mean 0.1359, median 0.0421) leaves a residual whose mean is the
+> **skew**, not a level. `strict`'s amplitude rose **+15.3%** while the
+> denominator fell **-31.4%**, so the published **8.33% -> 14.00% is
+> 8.33% -> 9.60%** on a common denominator; `dominant_parent`'s **3.52% ->
+> 4.10% is +0.4%** in the amplitude and nothing else. The comparison with
+> W5's births (14.92%) and detections (0.60%) is **withdrawn** -- those
+> divide by a mean COUNT per bin, which is a level.
+>
+> **NO VERDICT MOVES.** `amp_m` and `sigma_shuffle` are computed BEFORE the
+> division, every sign stands, `strict` still leaks and `dominant_parent`
+> still does not. `leakage_profile` gains `reference_mean` -> `frac_m_ref`
+> with **stored output unchanged**; the correction is in
+> `docs/results/w6-crosslink.md` section 7 and `verify_w6.py` is **44
+> checks** (3 new). Restating the table is the PI's call and has NOT been
+> done.
 >
 > **WHAT SURVIVES IS THE OTHER TAIL, and it argues AGAINST splitting.**
 > Excess over the phase-randomised null at p < 0.05, in points: apart
@@ -451,7 +483,7 @@ and [w6-crosslink.md](docs/results/w6-crosslink.md).
 >
 > **127 764 link rows over 18 track sets, 41 distinct recurrence assertions
 > of which 5 pairs survive at the product set, 28 237 scored tracks.**
-> `verify_w6.py` **39
+> `verify_w6.py` **44
 > checks, 0 failed**; **355 tests pass** (43 new). `verify_w4.py` 50/0 and
 > `verify_w5.py` 37/0 still pass -- W6 staled nothing, and the track hash is
 > still `e406c120`. The plan is [docs/plans/w6.md](docs/plans/w6.md); the
@@ -914,7 +946,7 @@ a column (`crosslink/recurrence.py` and `catalog/recurrence_schema.py`), the
 out-of-sample sunspot-likelihood score (`crosslink/score.py`), the three
 mandatory mitigations with a shuffle null (`crosslink/leakage.py`), the
 emission-angle correction (`track/drift_mu.py`), six detachable stages,
-`verify_w6.py` (**41 checks, 0 failed**), 43 new tests, the figure set
+`verify_w6.py` (**44 checks, 0 failed**, 3 added by the D34 check), 43 new tests, the figure set
 `k01`-`k07`, and the two defects D29 and D30 above.
 
 Not done in W6, deliberately: the sunspot-versus-plage drift comparison (W10 —
@@ -943,12 +975,13 @@ python pipelines/w3_report_numbers.py        # every number in both W3 reports
 python pipelines/verify_w4.py                # 50 cross-checks incl. the W3b gate transfer
 python pipelines/verify_w5.py                # 37 cross-checks on the lineage and the drift
 python pipelines/w5_report_numbers.py        # every number in the W5 report
-python pipelines/verify_w6.py                # 41 cross-checks on the cross-link and the score
+python pipelines/verify_w6.py                # 44 cross-checks on the cross-link and the score
 python pipelines/w6_report_numbers.py        # every number in the W6 report
 python pipelines/probe_splitting_signals.py  # the splitting diagnostic, Arms A/B/C
 python pipelines/probe_splitting_channels.py # Arm D, gated on the 304 PNG
 python pipelines/probe_splitting_cadence.py  # Arm B at 6 h, gated on the same
 python pipelines/probe_splitting_nulls.py    # the tail, against 3 nulls (D33)
+python pipelines/check_leakage_null.py       # is W6's leakage null a null? (D34)
 python pipelines/verify_pngs.py              # the PNG mirror; must be 0 bad
 bash   pipelines/run_w5.sh --detach          # the whole W5 chain, survives a disconnect
 bash   pipelines/run_w5.sh --status          # from any later shell, any day

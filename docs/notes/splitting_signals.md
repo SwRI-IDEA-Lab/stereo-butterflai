@@ -658,7 +658,7 @@ python pipelines/make_splitting_figures.py             # s01-s09, light and dark
 ```
 
 As published: `verify_pngs.py` **15 checks, 0 failed** over the complete
-15 536-file mirror; **401 tests pass**; and `verify_w4.py` 50/0,
+15 536-file mirror; **403 tests pass**; and `verify_w4.py` 50/0,
 `verify_w5.py` 37/0 and `verify_w6.py` 41/0 still pass, with
 `config/project.yaml` untouched — the probe registers nothing, so no section
 hash moved and no upstream product went stale.
