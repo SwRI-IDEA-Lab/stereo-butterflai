@@ -29,10 +29,12 @@ from stereo_butterflai.config import (DETECT_SECTIONS, GEOMETRY_SECTIONS,    # n
 from stereo_butterflai.crosslink import benchmark as bm, kmas_reference as kr  # noqa: E402
 from stereo_butterflai.runstate import read_ledger                           # noqa: E402
 
-from _w3_common import cube_path, science_frames, work_hash_q                           # noqa: E402
+from _w3_common import (cube_path, photometry_dir, science_frames,
+                        work_hash_q)                           # noqa: E402
 from _w4_common import (all_cells, catalog_dir, detect_dir, is_licensed,      # noqa: E402
                         kmas_csv_path, object_shard_dir, primary_cell,
-                        work_hash_w4)
+                        promoted_primary_cell, work_hash_promoted,
+                        work_hash_upgrade, work_hash_w4)
 
 ROOT = Path(__file__).resolve().parent.parent
 LOGS = ROOT / "output" / "logs"
@@ -295,7 +297,262 @@ def main() -> int:
     print("  conflated.")
 
     # ---------------------------------------------------------------- 7
-    head(7, "provenance")
+    head(7, "stage 5: the gated upgrade, and its promotion")
+    gpath = detect_dir() / "upgrade_gate.parquet"
+    rpath = detect_dir() / "upgrade_recovery.parquet"
+    spath = detect_dir() / "upgrade_frame_stats.parquet"
+    if not (gpath.exists() and rpath.exists() and spath.exists()):
+        print("  stage 5 has not written its tables")
+    else:
+        from stereo_butterflai.detect import adaptive    # noqa: PLC0415
+        up = cfg.preregistered.detection["upgrade"]
+        gm = float(cfg.preregistered.gate_max_sigma)
+        rmin = float(cfg.preregistered.second_attempt["signal_recovery_min"])
+        g = pd.read_parquet(gpath)
+        rr = pd.read_parquet(rpath)
+        st = pd.read_parquet(spath)
+        st["t_obs"] = pd.to_datetime(st["t_obs"], utc=True)
+
+        print(f"  model {up['model']}, k ladder {list(up['k_ladder'])}, "
+              f"stat band |lat| <= {up['stat_band_deg']:.0f} deg")
+        print(f"  promote_if: {up['promote_if']}")
+        print(f"  gate_max_sigma {gm} (UNCHANGED), signal_recovery_min {rmin}")
+        print(f"  the published k for 304 A is 3 (arXiv:2609.00225 IV.1); "
+              f"2.5 and 3.5 bracket it")
+        print(f"  the published area floor ~120 MSH = "
+              f"{adaptive.msh_to_deg2(120):.2f} deg2, BELOW both of ours "
+              f"{sorted(cfg.preregistered.min_area_deg2)}")
+        print(f"  {len(st)} frames")
+        print(f"  {wall_from_log('w4_upgrade_*.log')}")
+        shards = sorted((detect_dir() / "upg_shards").glob("upg_*.parquet"))
+        nshard = sum(len(pd.read_parquet(f, columns=["k"])) for f in shards)
+        print(f"  {nshard} detections in {len(shards)} shards -- 4 fields "
+              f"(conditioned_q, raw, and each with the signal injected) "
+              f"x 3 k x 2 moment policies")
+        print(f"  of which {int(g.n_detections.sum())} are scored by the gate "
+              f"(the 2 un-injected fields)")
+        print(f"  section hashes: baseline detect {work_hash_w4()[:8]}, "
+              f"upgrade {work_hash_upgrade()[:8]}, "
+              f"promoted {work_hash_promoted()[:8]} -- three distinct keys, "
+              f"so no product stales another")
+
+        print("\n  --- the gate, PRE-REGISTERED (plain) moments ---")
+        print(f"  {'variant':15s} {'k':>5s} {'area':>5s} {'N':>8s} "
+              f"{'m3 frac':>8s} {'sigma_P':>8s} {'sigma_E':>8s}  verdict")
+        for _, r in g[g.policy == "plain"].iterrows():
+            print(f"  {r.variant:15s} {r.k:5.1f} {r.min_area:5.0f} "
+                  f"{int(r.n_detections):8d} {r.frac_m*100:7.2f}% "
+                  f"{r.sigma_poisson:8.2f} {r.sigma_empirical:8.2f}  "
+                  f"{'PASS' if r.sigma_poisson <= gm else 'FAIL'}")
+        gp = g[(g.variant == "conditioned_q") & (g.policy == "plain")]
+        gc = g[(g.variant == "conditioned_q") & (g.policy == "clipped")]
+        rp = rr[(rr.variant == "conditioned_q") & (rr.policy == "plain")]
+        rc = rr[(rr.variant == "conditioned_q") & (rr.policy == "clipped")]
+        n_pass = int((gp.sigma_poisson <= gm).sum())
+        print(f"\n  gate     {n_pass} of {len(gp)} cells "
+              f"(best {gp.sigma_poisson.min():.2f}, "
+              f"worst {gp.sigma_poisson.max():.2f})")
+        print(f"  recovery {int((rp.recovered_vs_raw >= rmin).sum())} of "
+              f"{len(rp)} cells, range {rp.recovered_vs_raw.min():.2f} to "
+              f"{rp.recovered_vs_raw.max():.2f}")
+        print(f"  DIAGNOSTIC, the published iterative sigma-clip (D24): "
+              f"gate {int((gc.sigma_poisson <= gm).sum())} of {len(gc)}, "
+              f"recovery {int((rc.recovered_vs_raw >= rmin).sum())} of "
+              f"{len(rc)}")
+        print("  It is reported and NEVER substituted: the pre-registration")
+        print("  names plain moments, so plain moments decide.")
+
+        base = photometry_dir() / "h1q_gate.parquet"
+        if base.exists():
+            b = pd.read_parquet(base)
+            b = b[(b.variant == "conditioned_q") & (b.split == "all")]
+            bp_row = b[(b.rung == float(primary_cell()["rung"])) &
+                       (b.min_area ==
+                        float(primary_cell()["min_area_deg2"]))].iloc[0]
+            print(f"\n  baseline, for comparison: "
+                  f"{int(b.passes.sum())} of {len(b)} cells "
+                  f"(W3b's own h1q_gate.parquet); its primary cell "
+                  f"frac_m {bp_row.frac_m*100:.2f}%, sigma "
+                  f"{bp_row.sigma_poisson:.2f}")
+
+            # --- WHERE THE MARGIN CAME FROM, decomposed ---
+            # sigma = amp_m / sqrt(mean_bin) and amp_m = frac_m * mean_bin,
+            # so sigma = frac_m * sqrt(N / n_bins) EXACTLY.  Detecting fewer
+            # objects therefore lowers sigma mechanically, and a promotion
+            # argued on sigma alone would be arguing for a smaller catalogue.
+            print("\n  --- where the margin came from: sigma = frac_m * "
+                  "sqrt(N / n_bins) ---")
+            print(f"  {'baseline cell':>14s} {'adaptive cell':>14s} "
+                  f"{'N ratio':>8s} {'sqrt(N)':>8s} {'frac_m':>8s} "
+                  f"{'net':>8s}")
+            prim_b = (float(primary_cell()["rung"]),
+                      float(primary_cell()["min_area_deg2"]))
+            prim_a = (float(promoted_primary_cell()["rung"]),
+                      float(promoted_primary_cell()["min_area_deg2"]))
+            pairs = [(prim_b, prim_a)]
+            # and the worst baseline cell against the matching adaptive one,
+            # so the comparison is not only the flattering pair
+            wb = b.loc[b.sigma_poisson.idxmax()]
+            pairs.append(((float(wb.rung), float(wb.min_area)),
+                          (prim_a[0], float(wb.min_area))))
+            for (br, bf), (ak, af) in pairs:
+                rb = b[(b.rung == br) & (b.min_area == bf)].iloc[0]
+                ra = gp[(gp.k == ak) & (gp.min_area == af)].iloc[0]
+                nr = float(ra.n_detections) / float(rb.n_detections)
+                fr = float(ra.frac_m) / float(rb.frac_m)
+                print(f"  {br:9.1f}x/{bf:3.0f} {ak:10.1f}k/{af:3.0f} "
+                      f"{nr:8.3f} {nr**0.5:8.3f} {fr:8.3f} "
+                      f"{float(ra.sigma_poisson)/float(rb.sigma_poisson):8.3f}")
+            print("  Both factors move the same way, and the sqrt(N) one is")
+            print("  NOT evidence about the systematic.  The promotion rests")
+            print("  on frac_m -- the observer-locked share itself -- and on")
+            print("  recovery 6 of 6, which a smaller catalogue cannot fake:")
+            print("  deleting objects lowers the injected signal too.")
+
+        man = json.loads((detect_dir() / "upgrade.manifest.json").read_text())
+        print(f"\n  VERDICT: {man['params']['verdict']}")
+
+        print("\n  --- sigma drift: what a width-based threshold imports ---")
+        yr = (st.t_obs - st.t_obs.min()).dt.total_seconds() / (365.25*86400.0)
+        span = float(yr.max())
+        for col, lab in (("sigma_field", "sigma_field"),
+                         ("mu_field", "mu_field   "),
+                         ("quiet_sun", "quiet_sun  ")):
+            v = st[col].to_numpy(dtype=float)
+            sl = float(np.polyfit(yr, v, 1)[0])
+            print(f"  {lab}  median {np.median(v):8.4f}  "
+                  f"trend {sl:+9.4f}/yr  "
+                  f"{sl*span/float(np.mean(v))*100:+6.1f}% over {span:.2f} yr")
+        print(f"  level(k=3)   median {st.level_k3.median():.4f}, range "
+              f"{st.level_k3.min():.4f}-{st.level_k3.max():.4f}, against a "
+              f"baseline primary threshold near 1.77")
+        print(f"  sigma_clipped / sigma_field (median) "
+              f"{st.sigma_clipped.median()/st.sigma_field.median():.3f} -- "
+              f"the plain sd counts the active regions the threshold is")
+        print(f"  trying to isolate, which is why the published rule clips.")
+        print(f"  the clip rejects a median "
+              f"{st.n_clipped.median()/st.n_band.median()*100:.2f}% of the band")
+
+        # --- does the threshold move WITH activity?  The baseline's does not.
+        # A width-based threshold rises when active regions widen the
+        # distribution, so the detector gets stricter exactly when the Sun is
+        # busiest.  That is a selection function W9 has to know about.
+        act = d[d["primary"]].groupby("frame_index").size()
+        led_b = detect_dir() / ".detect_parity_done.jsonl"
+        lb = pd.DataFrame(list(read_ledger(led_b, whash).values()))
+        lb = lb.set_index("frame_index")["level_primary"].astype(float)
+        j = st.set_index("frame_index").join(act.rename("nobj")).dropna(
+            subset=["nobj"])
+        q1, q3 = j.nobj.quantile(1/3), j.nobj.quantile(2/3)
+        quiet, busy = j[j.nobj <= q1], j[j.nobj >= q3]
+        print("\n  --- is the threshold activity-dependent?  the baseline's "
+              "is not ---")
+        print(f"  adaptive level(k=3)  quiet third {quiet.level_k3.median():.3f}"
+              f"  active third {busy.level_k3.median():.3f}  "
+              f"{(busy.level_k3.median()/quiet.level_k3.median()-1)*100:+.1f}%")
+        lq = lb.reindex(quiet.index).dropna()
+        lbz = lb.reindex(busy.index).dropna()
+        print(f"  baseline rung 1.9x    quiet third {lq.median():.4f}"
+              f"  active third {lbz.median():.4f}  "
+              f"{(lbz.median()/lq.median()-1)*100:+.1f}%")
+        print("  The adaptive threshold tightens as the Sun gets busy, because")
+        print("  sigma counts the regions the threshold is trying to isolate.")
+        print("  It is a real selection effect, measured and carried to W9,")
+        print("  not a reason the gate passed: the gate is scored in the")
+        print("  CARRINGTON frame and activity is not Carrington-locked.")
+
+    # ---------------------------------------------------------------- 8
+    head(8, "the promoted catalogue: what the PROMOTE verdict produced")
+    from build_catalogue import catalogue_path                 # noqa: PLC0415
+    base_p = catalogue_path("parity", "baseline")
+    adap_p = catalogue_path("parity", "adaptive")
+    if not adap_p.exists():
+        print("  not built yet")
+    else:
+        a = pd.read_parquet(adap_p)
+        b = pd.read_parquet(base_p)
+        print(f"  {adap_p.name}")
+        print(f"  {wall_from_log('w4_promote_*.log')}")
+        print(f"  {len(a)} detections over {a['frame_index'].nunique()} "
+              f"frames and {a['rotation'].nunique()} Carrington rotations")
+        print(f"  the BASELINE catalogue is kept, not overwritten: "
+              f"{base_p.name}, {len(b)} rows")
+        print("  keep_baseline_catalogue is validated true in config, because")
+        print("  the baseline catalogue is the evidence behind the gate")
+        print("  transfer that licensed this promotion.\n")
+        nfa = a["frame_index"].nunique()
+        print(f"  {'cell':>18s} {'licensed':>9s} {'N':>8s} {'per frame':>10s} "
+              f"{'med area':>9s} {'p90 area':>9s} {'eps-flat':>9s}")
+        for (r, f), g in a.groupby(["rung", "min_area_deg2"]):
+            print(f"  k={r}/{f:5.0f}deg2 {str(bool(g['licensed'].all())):>13s} "
+                  f"{len(g):8d} {len(g)/nfa:10.1f} "
+                  f"{g['area_deg2'].median():9.1f} "
+                  f"{g['area_deg2'].quantile(.9):9.1f} "
+                  f"{100*g['eps_extrapolated_frac'].mean():8.2f}%")
+        pp = a[a["primary"]]
+        pk = promoted_primary_cell()
+        print(f"\n  primary cell k = {pk['rung']} / {pk['min_area_deg2']} "
+              f"deg2, ADAPTIVE detector, parity epsilon")
+        print(f"  {len(pp)} objects, {len(pp)/nfa:.1f} per frame, "
+              f"median area {pp['area_deg2'].median():.1f} deg2, "
+              f"p90 {pp['area_deg2'].quantile(.9):.1f}")
+        print(f"  |lat| p90 {pp['lat'].abs().quantile(.9):.1f} deg")
+        nsa = int(pp["straddles_seam"].sum())
+        print(f"  {nsa} straddle Carrington 0/360 ({100*nsa/len(pp):.2f}%)")
+        bp = d[d["primary"]]
+        print(f"\n  against the baseline primary ({len(bp)} objects, "
+              f"{len(bp)/nfr:.1f}/frame): the adaptive primary is "
+              f"{len(pp)/len(bp):.3f} of it.")
+        print("  FEWER objects is not a better catalogue and is not why it was")
+        print("  promoted: sigma = frac_m * sqrt(N / n_bins), so N alone moves")
+        print("  the gate.  The decomposition is printed above in section 7.")
+
+        # --- KMAS recall for the PROMOTED detector.  Measured, not inherited.
+        kb = catalog_dir() / "kmas_benchmark_adaptive_parity.parquet"
+        kbb = catalog_dir() / "kmas_benchmark_parity.parquet"
+        if kb.exists():
+            kt = pd.read_parquet(kb)
+            print("\n  --- KMAS near-side recall for the PROMOTED detector ---")
+            print("  RECALL ONLY, and it selects nothing: the promoted primary")
+            print("  was fixed by stage 5's gate before this number existed.")
+            print(f"  {'cell':>18s} {'n':>7s} {'recovered':>10s} {'recall':>8s}")
+            for (r, f), gg in kt.groupby(["rung", "min_area_deg2"]):
+                print(f"  k={r}/{f:5.0f}deg2 {len(gg):7d} "
+                      f"{int(gg.recovered.sum()):10d} "
+                      f"{gg.recovered.mean():8.4f}")
+            kp = kt[(kt.rung == pk["rung"]) &
+                    (kt.min_area_deg2 == pk["min_area_deg2"])]
+            print(f"\n  primary cell recall {kp.recovered.mean():.4f} over "
+                  f"{len(kp)} group-days")
+            summ = bm.summarise(kp, by="mu_to_winner",
+                                bins=np.array([0.0, .2, .4, .6, .8, 1.0]))
+            lo, hi = 1.0, 0.0
+            for _, r2 in summ.iterrows():
+                if r2["n"]:
+                    lo, hi = min(lo, r2["recall"]), max(hi, r2["recall"])
+                    print(f"    mu in {str(r2['bin']):16s} "
+                          f"n={int(r2['n']):5d}  recall {r2['recall']:.4f} "
+                          f"+/- {r2['recall_err']:.4f}")
+            print(f"    span {lo:.4f}..{hi:.4f}")
+            mlt = kp.loc[kp.recovered, "groups_in_object"]
+            print(f"  multiplicity {float((mlt > 1).mean()):.4f} of recovered "
+                  f"groups share their EUV object (max {int(mlt.max())})")
+            if kbb.exists():
+                kbt = pd.read_parquet(kbb)
+                bprim = kbt[(kbt.rung == float(primary_cell()["rung"])) &
+                            (kbt.min_area_deg2 ==
+                             float(primary_cell()["min_area_deg2"]))]
+                print(f"\n  the baseline primary measured "
+                      f"{bprim.recovered.mean():.4f} on the SAME group-days.")
+                print("  The curves are different numbers for different")
+                print("  detectors.  W9 may not pair one catalogue's")
+                print("  completeness with the other's objects, which is why")
+                print("  this table exists rather than being inherited.")
+        else:
+            print("\n  KMAS recall for the promoted detector: not run yet")
+
+    # ---------------------------------------------------------------- 9
+    head(9, "provenance")
     for m in sorted((detect_dir()).glob("*.manifest.json")) + \
             sorted(catalog_dir().glob("*.manifest.json")):
         j = json.loads(m.read_text())

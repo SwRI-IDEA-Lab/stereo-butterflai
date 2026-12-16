@@ -482,6 +482,38 @@ conditioned cubes key on `work_hash_q()` because they read only photometry;
 detection and the benchmark key on `work_hash_w4()` because they read the
 ladder. Editing the ladder must not rebuild a cube.
 
+### A second detector is gated, never merely compared
+
+W4 implements one pre-registered alternative detector and scores it through
+the **same unchanged criterion** the baseline passed (`gate_max_sigma = 1.0`).
+Three rules keep that honest, and all three are enforced rather than promised:
+
+- **The threshold policy is the only thing that changes.** The upgrade calls
+  `baseline.detect(..., absolute=level)`, so the morphology, the wrap
+  doubling, the labelling and the cos(lat) area floor are the same code. A
+  difference in the two verdicts is then attributable to the threshold and to
+  nothing else; `verify_w4.py` check 15 recomputes it from the cube.
+- **One statistic decides.** Where a reimplementation and its pre-registration
+  disagree, both are run and the **pre-registered** one decides; the other is
+  written with `decides = False` and labelled a diagnostic wherever it appears.
+  Running two statistics and quoting the one that passed is a second bite at a
+  pre-registered criterion. `verify_w4.py` check 16 recomputes the verdict
+  from the deciding rows alone.
+- **The promotion rule is committed before the run.** `promote_if` is in
+  config, so the manifest's config hash is the evidence. Either outcome is a
+  result: a detector that is not promoted is still a measured comparison.
+
+### A reimplemented method is re-read before it is implemented, and cited to the paper it is in
+
+Defect **D24**: a rule can be attributed to the wrong paper through a plan, a
+config pre-registration and a project instruction without any number being
+wrong, and no numeric check can catch it. The module implementing a published
+rule names the **sentence** each constant comes from, and names the paper it
+is **not** when a nearby paper is the likely confusion. Where the
+reimplementation departs from its source — a different statistic, a different
+area floor, a channel the project does not have — the report says so in those
+words rather than describing itself as the published method.
+
 ### What KMAS may and may not be used for
 
 **Recall, yes. Precision, never.** A KMAS sunspot group is a region that was
@@ -506,6 +538,22 @@ hazard H1's period — so that axis is confounded by construction.
 never from KMAS's `dist_center`, which spans 0–177 and cannot be an on-disk
 angle. **Matching keys on (epoch, lon, lat), never on `group_id`**, which
 defect D6 corrupts.
+
+**Recall belongs to a detector, never to the data.** Every catalogue carries
+its own completeness curve, measured with the detector that wrote it
+(`benchmark_kmas.py --detector …`, one table per detector, never written over
+another's). Pairing one catalogue's completeness with another's objects is an
+error of the size of the difference between them — at the W4 promotion, about
+40 percentage points. A selection function states which catalogue its curve
+came from.
+
+**A recall number that disfavours the promoted detector changes nothing.**
+This is when hard rule 8 earns its keep rather than when it is convenient:
+W4's promotion was pre-registered on the gate and on signal recovery, the
+near-side benchmark then measured the promoted detector as markedly *less*
+complete, and the operating point did not move. What a measurement like that
+licenses is an explicit, recorded decision for the PI — not a quiet
+re-selection.
 
 ### Containment means containment
 

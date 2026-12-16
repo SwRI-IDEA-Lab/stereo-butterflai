@@ -7,8 +7,9 @@ h04 THE WRAP FIGURE  ·  h05 the three one-observer frames and their masked
 wedges  ·  h08 KMAS recall against emission angle, beside the confounded
 sub-Earth version.
 
-h06 (baseline vs the adaptive upgrade) and h07 (sigma_field against time)
-belong to stage 5 and are not produced until it runs.
+h06 baseline vs the adaptive upgrade through one unchanged criterion  ·
+h07 sigma_field against time, the drift a width-based threshold imports.
+Both come from stage 5's products and are skipped if it has not run.
 
     python pipelines/make_w4_figures.py
 """
@@ -35,9 +36,11 @@ from stereo_butterflai.photometry import condition                      # noqa: 
 from stereo_butterflai.runstate import read_ledger                      # noqa: E402
 from stereo_butterflai.viz import w4 as viz                             # noqa: E402
 
-from _w3_common import (cube_path, geometry_cube_path, science_frames)  # noqa: E402
+from _w3_common import (cube_path, geometry_cube_path,  # noqa: E402
+                        photometry_dir, science_frames)  # noqa: E402
 from _w4_common import (all_cells, catalog_dir, condq_cube_path,        # noqa: E402
-                        detect_dir, is_licensed, work_hash_w4)
+                        detect_dir, is_licensed, promoted_primary_cell,
+                        work_hash_w4)
 from condition_cube import observer_wide, states_of                     # noqa: E402
 
 PRIMARY = (1.9, 15.0)
@@ -217,12 +220,68 @@ def main() -> int:
         cells.sort(key=lambda c: (c[0], c[1]))
         print(f"  h08 recall {pb['recovered'].mean():.4f} at the primary cell")
 
+    # ------------------------------------------------------- h06, h07
+    upgrade = None
+    g_up_p = detect_dir() / "upgrade_gate.parquet"
+    st_p = detect_dir() / "upgrade_frame_stats.parquet"
+    if g_up_p.exists() and st_p.exists():
+        gu = pd.read_parquet(g_up_p)
+        # The PRE-REGISTERED policy only.  The clipped diagnostic is in the
+        # table and in the report; putting it in the figure beside the
+        # deciding one would invite reading it as a third verdict.
+        gu = gu[(gu["variant"] == "conditioned_q")
+                & (gu["policy"] == "plain")]
+        gb = None
+        base_p = photometry_dir() / "h1q_gate.parquet"
+        if base_p.exists():
+            b = pd.read_parquet(base_p)
+            gb = b[(b["variant"] == "conditioned_q")
+                   & (b.get("split", "all") == "all")].rename(
+                       columns={"rung": "rung"})
+        man = detect_dir() / "upgrade.manifest.json"
+        promoted = False
+        if man.exists():
+            import json
+            promoted = bool(json.loads(man.read_text())
+                            .get("params", {}).get("promoted", False))
+        upgrade = {"gate_up": gu, "gate_base": gb,
+                   "gate_max_sigma": float(cfg.preregistered.gate_max_sigma),
+                   "promoted": promoted,
+                   "stats": pd.read_parquet(st_p)}
+        print(f"  h06 upgrade gate: {int((gu.sigma_poisson <= cfg.preregistered.gate_max_sigma).sum())}"
+              f" of {len(gu)} cells pass")
+        print(f"  h07 sigma_field over {len(upgrade['stats'])} frames")
+    else:
+        print("  h06/h07 skipped: W4 stage 5 has not written its products")
+
+    # ------------------------------------------------------------ h09
+    # The promotion's two halves point opposite ways: h06 shows the gate
+    # margin, h09 shows what it cost in completeness.  Neither is the whole
+    # verdict, so the figure set carries both or neither.
+    completeness = None
+    bench_a = catalog_dir() / "kmas_benchmark_adaptive_parity.parquet"
+    if bench_a.exists() and summ_mu is not None:
+        ba = pd.read_parquet(bench_a)
+        pa_cell = promoted_primary_cell()
+        pa = ba[(ba["rung"] == float(pa_cell["rung"])) &
+                (ba["min_area_deg2"] == float(pa_cell["min_area_deg2"]))]
+        summ_a = bm.summarise(pa, by="mu_to_winner",
+                              bins=np.array([0.0, 0.2, 0.4, 0.6, 0.8, 1.0]))
+        cells_a = sorted((float(r), float(f), float(g["recovered"].mean()))
+                         for (r, f), g in ba.groupby(["rung",
+                                                      "min_area_deg2"]))
+        cells_b = sorted((c[0], c[1], c[3]) for c in cells)
+        completeness = {"summ_b": summ_mu, "summ_a": summ_a,
+                        "cells_b": cells_b, "cells_a": cells_a}
+        print(f"  h09 promoted recall {pa['recovered'].mean():.4f} against "
+              f"the baseline's {summ_mu['recall'].mean():.4f}-ish primary")
+
     made = viz.all_figures(frame, quiet, cat, strip, wedges,
-                           summ_mu, summ_dist, cells, out_dir)
+                           summ_mu, summ_dist, cells, out_dir, upgrade,
+                           completeness)
     for p in made:
         print(f"  wrote {p}")
     print(f"{len(made)} files in {out_dir}")
-    print("h06 (the upgrade gate) and h07 (sigma_field) await W4 stage 5.")
     return 0
 
 

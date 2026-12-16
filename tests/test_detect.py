@@ -144,7 +144,14 @@ def test_w4_pipelines_do_not_choose_their_own_work_hash():
         if not path.exists():
             continue
         src = path.read_text()
-        assert ("work_hash_w4()" in src) or ("work_hash_q()" in src), name
+        # The allowed shapes are the four shared, named helpers in
+        # _w4_common / _w3_common.  `work_hash_for` is the promotion's
+        # addition: it maps a detector name onto one of the others, so the
+        # stage still never picks a hash by hand -- it picks a DETECTOR, and
+        # one place decides what that detector's key is.
+        assert any(f"{fn}(" in src for fn in
+                   ("work_hash_w4", "work_hash_q", "work_hash_for",
+                    "work_hash_promoted")), name
         assert "section_hash(" not in src, (
             f"{name} computes its own section hash instead of calling a "
             "shared one")
@@ -422,11 +429,18 @@ def test_the_cube_stage_keys_on_w3b_s_hash_not_w4_s():
         "the cube stage must not key on the detection hash")
 
 
-def test_the_detection_stage_does_key_on_w4_s_hash():
+def test_the_detection_stage_does_key_on_a_detection_hash():
     """The converse, so the first test cannot be satisfied by deleting both.
 
-    Detection DOES read the ladder and the floors, so a ladder edit must
-    make its shards stale.
+    Detection DOES read the ladder and the floors, so a ladder edit must make
+    its shards stale -- and it must NEVER key on the cube's photometry hash,
+    which would make a re-fit of epsilon restamp a catalogue.
+
+    Since the promotion, the stage routes through ``work_hash_for(detector)``
+    rather than naming one key, because there are now two detection products:
+    the baseline's, on ``work_hash_w4``, and the promoted adaptive one, on
+    ``work_hash_promoted``.  What must stay true is that whichever it picks is
+    a DETECTION key, chosen in one shared place.
     """
     import ast
     import pathlib
@@ -435,7 +449,50 @@ def test_the_detection_stage_does_key_on_w4_s_hash():
            / "pipelines" / "detect_frames.py").read_text()
     called = {n.func.id for n in ast.walk(ast.parse(src))
               if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
-    assert "work_hash_w4" in called
+    assert called & {"work_hash_for", "work_hash_w4", "work_hash_promoted"}
+    assert "work_hash_q" not in called, (
+        "the detection stage must not key on the cube's photometry hash")
+
+
+def test_work_hash_for_maps_each_detector_to_a_distinct_key():
+    """The promotion's whole safety argument, in one assertion.
+
+    Three detection products coexist: the baseline catalogue the W3b gate was
+    measured on, stage 5's gate shards, and the promoted adaptive catalogue.
+    If any two shared a key, promoting would silently stale or overwrite the
+    evidence for the promotion itself.
+    """
+    import sys
+    sys.path.insert(0, str(ROOT / "pipelines"))
+    from _w4_common import (work_hash_for, work_hash_promoted,  # noqa: PLC0415
+                            work_hash_upgrade, work_hash_w4)
+    assert work_hash_for("baseline") == work_hash_w4()
+    assert work_hash_for("adaptive") == work_hash_promoted()
+    keys = {work_hash_w4(), work_hash_upgrade(), work_hash_promoted()}
+    assert len(keys) == 3, "two detection products share a resume key"
+
+
+def test_the_promotion_keeps_the_baseline_catalogue():
+    """`keep_baseline_catalogue` is validated, not merely intended.
+
+    The baseline catalogue is the evidence behind the gate transfer that
+    licensed the promotion.  Overwriting it would make the promotion
+    unauditable -- the same argument that keeps 1.6x/4 deg2 in the table with
+    licensed = False.
+    """
+    import sys
+    sys.path.insert(0, str(ROOT / "pipelines"))
+    from build_catalogue import catalogue_path            # noqa: PLC0415
+    assert catalogue_path("parity", "baseline") != catalogue_path("parity",
+                                                                  "adaptive")
+    promo = load_config().preregistered.promotion
+    assert promo["keep_baseline_catalogue"] is True
+    assert promo["primary"]["detector"] == "adaptive"
+    # and the promoted primary k is ON the pre-registered ladder, so it is a
+    # cell the gate actually scored rather than one invented afterwards
+    ladder = [float(k) for k in
+              load_config().preregistered.detection["upgrade"]["k_ladder"]]
+    assert float(promo["primary"]["rung"]) in ladder
 
 
 def test_the_catalogue_goes_where_the_config_says():
@@ -450,3 +507,181 @@ def test_the_catalogue_goes_where_the_config_says():
     import _w4_common as w4
     from stereo_butterflai.config import load_config
     assert w4.catalog_dir() == load_config().path("catalog")
+
+
+# ================================================== W4 stage 5: the upgrade
+
+def _adaptive_frame(seed: int = 7) -> np.ndarray:
+    """A conditioned-like frame: background near 1 with a few bright blobs."""
+    from stereo_butterflai import grid as g
+    rng = np.random.default_rng(seed)
+    f = 1.0 + 0.05 * rng.standard_normal((g.WORKING_NLAT, g.WORKING_NLON))
+    lat = g.working_lat()[:, None]
+    lon = g.working_lon()[None, :]
+    for clon, clat in ((60.0, 10.0), (200.0, -20.0), (300.0, 5.0)):
+        d2 = (g.lon_delta(lon, clon) ** 2 + (lat - clat) ** 2) / 8.0 ** 2
+        f = f + 3.0 * np.exp(-0.5 * d2)
+    return f
+
+
+def test_the_adaptive_threshold_is_relative_not_absolute():
+    """Hard rule 2, for the upgrade.
+
+    ``mu + k*sigma`` is measured on THIS frame, so a frame rescaled by any
+    positive constant -- which is what D4/H2 does to the quiet Sun across the
+    series, 373 -> 215 DN/s -- must detect exactly the same objects.  An
+    absolute threshold would not.
+    """
+    from stereo_butterflai.detect import adaptive
+    f = _adaptive_frame()
+    lab_a, area_a, lvl_a = adaptive.detect_adaptive(f, 3.0, 15.0)
+    lab_b, area_b, lvl_b = adaptive.detect_adaptive(0.4 * f, 3.0, 15.0)
+    assert len(area_a) > 0
+    assert np.allclose(lvl_b, 0.4 * lvl_a, rtol=1e-12)
+    assert np.array_equal(lab_a, lab_b)
+    assert np.allclose(area_a, area_b)
+
+
+def test_the_upgrade_reuses_the_baseline_morphology_exactly():
+    """PI decision D1's claim, enforced: ONE detector, two threshold policies.
+
+    If the upgrade grew its own morphology, a gate difference between the two
+    detectors would no longer be attributable to the threshold alone -- and
+    the comparison stage 5 exists to make would mean nothing.
+    """
+    from stereo_butterflai.detect import adaptive, baseline
+    f = _adaptive_frame()
+    lvl = adaptive.adaptive_level(f, 3.0)
+    lab_u, area_u, lvl_u = adaptive.detect_adaptive(f, 3.0, 4.0)
+    lab_b, area_b = baseline.detect(f, float("nan"), 4.0, absolute=lvl)
+    assert lvl_u == lvl
+    assert np.array_equal(lab_u, lab_b)
+    assert area_u == area_b
+
+
+def test_the_adaptive_detector_keeps_a_seam_object_whole():
+    """Defect D12 again, because the upgrade is a NEW entry point.
+
+    The doubling lives in ``baseline.detect``, so this passes by construction
+    today.  It is here so that an upgrade which ever grows its own morphology
+    fails instead of silently splitting every seam-straddling object in two.
+    """
+    from stereo_butterflai import grid as g
+    from stereo_butterflai.detect import adaptive
+    f = 1.0 + np.zeros((g.WORKING_NLAT, g.WORKING_NLON))
+    lat = g.working_lat()[:, None]
+    lon = g.working_lon()[None, :]
+    d2 = (g.lon_delta(lon, 0.0) ** 2 + (lat - 0.0) ** 2) / 7.0 ** 2
+    f = f + 4.0 * np.exp(-0.5 * d2)
+    labels, areas, _ = adaptive.detect_adaptive(f, 3.0, 4.0)
+    assert len(areas) == 1, "the seam object was split"
+    cols = np.nonzero(labels == 1)[1]
+    assert cols.min() == 0 and cols.max() == g.WORKING_NLON - 1
+
+
+def test_no_dn_per_second_floor_touches_the_adaptive_statistic():
+    """Defect D16 / hard rule 13, at the one new place a floor could creep in.
+
+    The conditioned field is of order 1 and the floor is 10 DN/s.  Applying it
+    here would delete essentially the whole band; the statistic must instead
+    read the NaN that conditioning already carried (hard rule 10).
+    """
+    from stereo_butterflai.detect import adaptive
+    from stereo_butterflai.io import fits_map
+    f = _adaptive_frame()
+    s = adaptive.field_stats(f)
+    band = np.abs(grid.working_lat()) <= 60.0
+    assert s["n"] == int(band.sum()) * grid.WORKING_NLON
+    assert 0.5 < s["mu"] < 2.0
+    # and the NaN upstream conditioning carries IS honoured
+    g2 = f.copy()
+    g2[:, :100] = np.nan
+    assert adaptive.field_stats(g2)["n"] < s["n"]
+    # the regression this test exists for: flooring a contrast is catastrophic
+    floored = fits_map._mask_low(f)
+    assert np.isnan(floored).mean() > 0.95, (
+        "if this ever stops being true the D16 trap has changed shape")
+
+
+def test_the_sigma_clip_is_a_diagnostic_and_narrows_sigma():
+    """The published statistic, kept available and kept labelled.
+
+    arXiv:2609.00225 IV.1 uses iterative sigma-clipping; the pre-registration
+    names plain moments.  Both must exist, and they must differ -- if clipping
+    changed nothing there would be no finding to report.
+    """
+    from stereo_butterflai.detect import adaptive
+    f = _adaptive_frame()
+    plain = adaptive.field_stats(f)
+    clip = adaptive.field_stats(f, sigma_clip=3.0)
+    assert clip["n_clipped"] > 0
+    assert clip["sd"] < plain["sd"]
+    assert adaptive.adaptive_level(f, 3.0, sigma_clip=3.0) < \
+        adaptive.adaptive_level(f, 3.0)
+
+
+def test_the_published_area_floor_is_below_both_preregistered_floors():
+    """A number the report states, computed rather than typed.
+
+    arXiv:2609.00225 IV.1 gives "approximately 120 MSH".  That is about
+    2.5 deg^2, below both pre-registered floors -- so the floors are NOT
+    inherited from that paper, and the report must not imply they are.
+    """
+    from stereo_butterflai.detect import adaptive
+    deg2 = adaptive.msh_to_deg2(120.0)
+    assert 2.0 < deg2 < 3.0
+    assert deg2 < min(load_config().preregistered.min_area_deg2)
+
+
+def test_upgrade_sections_name_leaves_and_restamp_nothing():
+    """Hard rule 12 for stage 5, and the W3b precedent it copies.
+
+    Registering the upgrade's own key must not declare stages 1-4 stale: 2446
+    detection shards and the catalogue are on the other side of that hash.
+    """
+    from stereo_butterflai.config import (DETECT_SECTIONS, GEOMETRY_SECTIONS,
+                                          INGEST_SECTIONS, PHOTOMETRY_SECTIONS,
+                                          PHOTOMETRY_Q_SECTIONS,
+                                          UPGRADE_SECTIONS, section_hash)
+    assert "preregistered" not in UPGRADE_SECTIONS
+    assert "preregistered.second_attempt" in UPGRADE_SECTIONS
+    assert set(DETECT_SECTIONS) < set(UPGRADE_SECTIONS)
+    raw = load_config().raw
+    # the key is genuinely its own, not an alias of the detection key
+    assert section_hash(raw, UPGRADE_SECTIONS) != section_hash(raw, DETECT_SECTIONS)
+    # and the five earlier keys are what they were before stage 5 existed
+    for sections, want in (
+            (INGEST_SECTIONS, "20866adf"), (GEOMETRY_SECTIONS, "0a62e1f6"),
+            (PHOTOMETRY_SECTIONS, "ec88fabc"), (PHOTOMETRY_Q_SECTIONS, "20df7e1e"),
+            (DETECT_SECTIONS, "edf5874a")):
+        assert section_hash(raw, sections).startswith(want)
+
+
+def test_the_upgrade_stage_keys_on_its_own_named_hash():
+    """W2 section 8's structural guard, extended to stage 5."""
+    import ast
+    src = (ROOT / "pipelines" / "test_h1_upgrade.py").read_text()
+    called = {n.func.id for n in ast.walk(ast.parse(src))
+              if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
+    assert "work_hash_upgrade" in called
+    assert "section_hash" not in called
+    assert "work_hash_w4" not in called, (
+        "stage 5 reads preregistered.second_attempt, which the detection "
+        "hash does not cover")
+
+
+def test_the_promotion_rule_cannot_be_decided_on_the_clipped_diagnostic():
+    """The one way stage 5 could become a second bite at a gate.
+
+    The clipped moments are the published statistic and are reported; the
+    pre-registration names the plain ones.  Promotion must read ``plain`` and
+    nothing else, so this reads the source rather than trusting the prose.
+    """
+    src = (ROOT / "pipelines" / "test_h1_upgrade.py").read_text()
+    i = src.index("PROMOTION IS DECIDED ON THE PRE-REGISTERED POLICY ALONE")
+    block = src[i:i + 600]
+    assert 'g_u = gdf[(gdf.variant == "conditioned_q") & (gdf.policy == "plain")]' in block
+    assert 'r_u = rdf[(rdf.variant == "conditioned_q") & (rdf.policy == "plain")]' in block
+    # the verdict is computed from g_u/r_u, never from the clipped frames
+    v = src[src.index("promote = bool("):]
+    assert v.startswith("promote = bool(n_pass >= 5 and rec_ok)")

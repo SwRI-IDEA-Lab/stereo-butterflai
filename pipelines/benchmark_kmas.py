@@ -30,10 +30,21 @@ longitude at exactly the Carrington rate -- hazard H1's period -- so recall
 against longitude is confounded by construction.  Both are written so figure
 h08 can show the confound instead of describing it.
 
+**Recall is a property of ONE detector, and does not transfer.**  The
+promoted adaptive detector is stricter than the baseline, so its completeness
+is a different curve and must be measured, not inherited: ``--detector
+adaptive`` re-runs the whole benchmark against the promoted ladder, writing
+beside the baseline's table rather than over it.  W9 may not pair one
+catalogue's completeness with the other's objects.  Running it does not make
+KMAS a selector -- decision D4 is unchanged, this stage still reads the cube,
+and the promoted primary was fixed by stage 5's gate before any recall number
+for it existed.
+
 Resumable per frame.
 
     python pipelines/benchmark_kmas.py --detach
     python pipelines/benchmark_kmas.py --status
+    python pipelines/benchmark_kmas.py --detector adaptive --detach
 """
 
 from __future__ import annotations
@@ -52,7 +63,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from stereo_butterflai import grid                                         # noqa: E402
 from stereo_butterflai.config import load_config                           # noqa: E402
 from stereo_butterflai.crosslink import benchmark, kmas_reference as kr    # noqa: E402
-from stereo_butterflai.detect import baseline, qc                          # noqa: E402
+from stereo_butterflai.detect import adaptive, baseline, qc                # noqa: E402
 from stereo_butterflai.harvest import runner                               # noqa: E402
 from stereo_butterflai.io import store, tables                             # noqa: E402
 from stereo_butterflai.photometry import condition                         # noqa: E402
@@ -60,27 +71,33 @@ from stereo_butterflai.provenance import build_manifest, write_manifest    # noq
 from stereo_butterflai.runstate import append_ledger, read_ledger          # noqa: E402
 
 from _w3_common import cube_path, geometry_cube_path, science_frames       # noqa: E402
-from _w4_common import (PREFIX, all_cells, catalog_dir, condq_cube_path,   # noqa: E402
-                        detect_dir, is_licensed, kmas_csv_path,
-                        work_hash_w4)
+from _w4_common import (PREFIX, catalog_dir, cells_for,                   # noqa: E402
+                        condq_cube_path, detect_dir, is_licensed_for,
+                        kmas_csv_path, primary_for, work_hash_for)
 from condition_cube import observer_wide, states_of                        # noqa: E402
 
 STAGE = "benchmark_kmas"
 
 
-def ledger_path(split: str) -> Path:
-    return detect_dir() / f".kmas_{split}_done.jsonl"
+def tag_of(detector: str) -> str:
+    """The baseline's filenames are UNCHANGED, so its products stay addressable."""
+    return "" if detector == "baseline" else f"{detector}_"
 
 
-def shard_path(split: str, i: int) -> Path:
+def ledger_path(split: str, detector: str = "baseline") -> Path:
+    return detect_dir() / f".kmas_{tag_of(detector)}{split}_done.jsonl"
+
+
+def shard_path(split: str, i: int, detector: str = "baseline") -> Path:
     d = detect_dir() / "kmas_shards"
     d.mkdir(parents=True, exist_ok=True)
-    return d / f"kmas_{split}_{i:05d}.parquet"
+    return d / f"kmas_{tag_of(detector)}{split}_{i:05d}.parquet"
 
 
 def benchmark_one_frame(contrast: np.ndarray, mu: np.ndarray,
                         winner: np.ndarray, groups: pd.DataFrame,
-                        cells) -> pd.DataFrame:
+                        cells, detector: str = "baseline",
+                        band: float = 60.0) -> pd.DataFrame:
     """Every cell's recall verdict for the groups assigned to one frame."""
     lon = groups["lon"].to_numpy(dtype=float)
     lat = groups["lat"].to_numpy(dtype=float)
@@ -93,8 +110,14 @@ def benchmark_one_frame(contrast: np.ndarray, mu: np.ndarray,
 
     rows = []
     for rung, floor in cells:
-        labels, areas = baseline.detect(contrast, float(rung), float(floor),
-                                        reference=None)
+        # The SAME branch as detect_frames.py, so the objects this stage tests
+        # containment against are the ones that detector actually writes.
+        if detector == "baseline":
+            labels, areas = baseline.detect(contrast, float(rung),
+                                            float(floor), reference=None)
+        else:
+            labels, areas, _ = adaptive.detect_adaptive(
+                contrast, float(rung), float(floor), lat_limit=band)
         recovered, lab = benchmark.recover(labels, lon, lat)
         area = np.where(lab > 0,
                         np.take(np.r_[0.0, np.asarray(areas, dtype=float)],
@@ -112,7 +135,7 @@ def benchmark_one_frame(contrast: np.ndarray, mu: np.ndarray,
             "dt_hours": groups["dt_hours"].to_numpy(),
             "mu_to_winner": mu_win, "winner": win,
             "rung": float(rung), "min_area_deg2": float(floor),
-            "licensed": bool(is_licensed(rung, floor)),
+            "licensed": bool(is_licensed_for(detector, rung, floor)),
             "recovered": recovered,
             "object_area_deg2": area,
             "groups_in_object": mult.astype(int),
@@ -123,29 +146,39 @@ def benchmark_one_frame(contrast: np.ndarray, mu: np.ndarray,
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--split", default="parity", choices=("parity", "all"))
+    ap.add_argument("--detector", default="baseline",
+                    choices=("baseline", "adaptive"))
     ap.add_argument("--detach", action="store_true")
     ap.add_argument("--status", action="store_true")
     ap.add_argument("--limit", type=int, default=0)
     a = ap.parse_args()
 
-    stage = f"{STAGE}_{a.split}"
+    stage = f"{STAGE}_{tag_of(a.detector)}{a.split}"
     if a.status:
         return runner.print_status(stage)
     if a.detach and not runner.is_detached_child():
         runner.detach(stage, prefix=PREFIX,
                       status_cmd=f"python pipelines/benchmark_kmas.py "
-                                 f"--split {a.split} --status")
+                                 f"--split {a.split} "
+                                 f"--detector {a.detector} --status")
         return 0
     if runner.is_detached_child():
         runner.apply_nice()
 
     cfg = load_config()
-    whash = work_hash_w4()
-    cells = all_cells()
+    whash = work_hash_for(a.detector)
+    cells = cells_for(a.detector)
+    prim_cell = primary_for(a.detector)
+    pkey = (float(prim_cell["rung"]), float(prim_cell["min_area_deg2"]))
+    band = float(cfg.preregistered.detection["upgrade"]["stat_band_deg"])
     rule = cfg.preregistered.detection["kmas"]
 
     print("W4 stage 4: near-side RECALL against KMAS -- it selects nothing")
     print(f"  split        {a.split}")
+    print(f"  detector     {a.detector}"
+          + ("" if a.detector == "baseline"
+             else f" (mu + k*sigma over |lat| <= {band:.0f} deg)"))
+    print(f"  primary cell {pkey[0]} / {pkey[1]} deg2")
     print(f"  work hash    {whash[:16]}")
     print(f"  match rule   {rule['match_rule']}, +/-{rule['match_window_h']} h, "
           f"conditioned on {rule['condition_on']}, may_select="
@@ -181,7 +214,7 @@ def main() -> int:
     if a.limit:
         frames = frames[:a.limit]
 
-    ledger = ledger_path(a.split)
+    ledger = ledger_path(a.split, a.detector)
     done = read_ledger(ledger, whash)
     todo = [f for f in frames if str(f) not in done]
     print(f"  {len(frames)} frames carry groups, {len(done)} already done, "
@@ -210,10 +243,13 @@ def main() -> int:
                         mu = geom.mu.isel(time=i).values
                         win = geom.winner.isel(time=i).values
 
-                    out = benchmark_one_frame(c, mu, win, by_frame[fr], cells)
+                    out = benchmark_one_frame(c, mu, win,
+                                              by_frame[fr], cells,
+                                              detector=a.detector,
+                                              band=band)
                     out.insert(0, "frame_index", i)
                     out.insert(1, "t_obs", r.t_obs)
-                    sp = shard_path(a.split, i)
+                    sp = shard_path(a.split, i, a.detector)
                     tables.write_table(out, sp)
                     sha = hashlib.sha256(sp.read_bytes()).hexdigest()
                 except Exception as exc:                        # noqa: BLE001
@@ -224,7 +260,8 @@ def main() -> int:
                     run.progress(failed=1)
                     continue
 
-                prim = out[(out.rung == 1.9) & (out.min_area_deg2 == 15.0)]
+                prim = out[(out.rung == pkey[0])
+                           & (out.min_area_deg2 == pkey[1])]
                 append_ledger(ledger, {
                     "ok": True, "path": str(fr), "frame_index": i,
                     "t_obs": r.t_obs.isoformat(), "shard": sp.name,
@@ -242,12 +279,14 @@ def main() -> int:
         print("\nnothing done")
         return 1
 
-    shards = sorted((detect_dir() / "kmas_shards").glob(f"kmas_{a.split}_*.parquet"))
+    shards = sorted((detect_dir() / "kmas_shards").glob(
+        f"kmas_{tag_of(a.detector)}{a.split}_*.parquet"))
     keep = {r["shard"] for _, r in rows.iterrows()}
     tab = pd.concat([tables.read_table(s) for s in shards if s.name in keep],
                     ignore_index=True)
 
-    out_path = catalog_dir() / f"kmas_benchmark_{a.split}.parquet"
+    out_path = (catalog_dir()
+                / f"kmas_benchmark_{tag_of(a.detector)}{a.split}.parquet")
     out_path.parent.mkdir(parents=True, exist_ok=True)
     tables.write_table(tab, out_path)
 
@@ -257,11 +296,12 @@ def main() -> int:
     print("  recall by cell  --  RECALL ONLY; no precision number exists here")
     print("  cell                 n      recovered   recall")
     for (rung, floor), g in tab.groupby(["rung", "min_area_deg2"]):
-        flag = "" if is_licensed(rung, floor) else "   (NOT licensed)"
+        flag = ("" if is_licensed_for(a.detector, rung, floor)
+                else "   (NOT licensed)")
         print(f"  {rung}x / {floor:4.0f} deg2   {len(g):6d}   {int(g.recovered.sum()):8d}   "
               f"{g.recovered.mean():.4f}{flag}")
 
-    prim = tab[(tab.rung == 1.9) & (tab.min_area_deg2 == 15.0)]
+    prim = tab[(tab.rung == pkey[0]) & (tab.min_area_deg2 == pkey[1])]
     print("\n  primary cell, recall against emission angle to the WINNING "
           "observer")
     summ = benchmark.summarise(prim, by="mu_to_winner",
@@ -277,12 +317,16 @@ def main() -> int:
               f"groups share their EUV object with another group "
               f"(max {int(mult.max())})")
 
-    write_manifest(catalog_dir() / f"kmas_benchmark_{a.split}.manifest.json",
+    write_manifest(catalog_dir()
+                   / f"kmas_benchmark_{tag_of(a.detector)}{a.split}"
+                     f".manifest.json",
                    build_manifest(
                        step="W4",
                        inputs=[condq_cube_path(a.split), csv],
                        outputs=[out_path],
                        params={"stage": stage, "work_hash": whash,
+                              "detector": a.detector,
+                              "primary_cell": list(pkey),
                               "kmas_sha256": kr.sha256(csv),
                               "kmas_reference_stats": stats,
                               "match_rule": rule,
@@ -294,7 +338,9 @@ def main() -> int:
                                       "false positive; no precision number is "
                                       "computed here or derivable from this "
                                       "table.  This benchmark selects nothing "
-                                      "(hard rule 8, decision D4)."}))
+                                      "(hard rule 8, decision D4).  Recall is "
+                                      "a property of THIS detector and does "
+                                      "not transfer to another."}))
     return 0
 
 

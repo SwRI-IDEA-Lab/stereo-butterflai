@@ -461,6 +461,52 @@ preregistered:
       promote_if: gate_cells >= 5 AND recovery >= signal_recovery_min
       # gate_max_sigma is NOT changed for the upgrade.  It stays 1.0.
 
+  # ---- THE PROMOTION, carried out after stage 5's gate (W4 report S9) ----
+  # Stage 5 passed the pre-registered promotion rule: 6 of 6 gate cells
+  # within 1.0 sigma against the baseline's 5 of 6, and signal recovery 6 of
+  # 6 at or above 0.5 of raw.  `promote_if` therefore fires and the adaptive
+  # detector becomes primary.
+  #
+  # WHAT WAS **NOT** PRE-REGISTERED, AND HOW IT WAS CHOSEN.  The upgrade block
+  # fixed the k ladder and the promotion rule but never said WHICH k becomes
+  # primary if the rule fires.  Picking the best gate margin after seeing the
+  # margins would be exactly the post-hoc selection this project forbids, so
+  # k is taken from OUTSIDE this project's results:
+  #
+  #   k = 3.0 is the published value for EUV 304 A -- arXiv:2609.00225
+  #   section IV.1, "a tuning parameter found to be k=5 for hifarM and k=3
+  #   for EUV 304 A" (Jha et al., accepted ApJS; NOT Hamada et al. 2024,
+  #   see defect D24).
+  #
+  # k = 3.0 / 15 deg2 also happens to carry the best margin of the six
+  # (0.07 sigma).  That coincidence is NOT the reason and must never be
+  # quoted as one.  The area floor is 15 deg2 for continuity with the
+  # baseline primary, not because it scored better.
+  #
+  # All six adaptive cells are licensed: the upgrade passed 6 of 6, so unlike
+  # the baseline ladder there is nothing to exclude.
+  promotion:
+    promoted:       true
+    primary:
+      rung:          3.0          # k, for the adaptive detector
+      min_area_deg2: 15
+      detector:      adaptive
+      eps_split:     parity
+    licensed_cells:
+      - [2.5, 4]
+      - [2.5, 15]
+      - [3.0, 4]
+      - [3.0, 15]
+      - [3.5, 4]
+      - [3.5, 15]
+    excluded_cells: []
+    # The baseline catalogue is NOT deleted or overwritten.  It is the
+    # product the W3b gate was measured on and the evidence behind S7's
+    # "W4's objects ARE W3b's objects"; deleting it would make the promotion
+    # unauditable, which is the same argument that keeps 1.6x/4 deg2 in the
+    # table with licensed = False.
+    keep_baseline_catalogue: true
+
 # ----------------------------------------------------------------------- W4
 # Detection.  Everything a W4 stage READS but that is not a pre-registered
 # claim lives here; the claims live under preregistered.detection below.

@@ -39,39 +39,53 @@ from stereo_butterflai.provenance import build_manifest, write_manifest    # noq
 from stereo_butterflai.runstate import read_ledger                         # noqa: E402
 
 from _w4_common import (catalog_dir, condq_cube_path, detect_dir,          # noqa: E402
-                        excluded_cells, licensed_cells, object_shard_dir,
-                        primary_cell, quantile_model_path_w4, work_hash_w4)
+                        excluded_for, licensed_for, object_shard_dir,
+                        primary_for, quantile_model_path_w4, work_hash_for)
 from detect_frames import ledger_path, shard_path                          # noqa: E402
 
 
-def catalogue_path(split: str) -> Path:
-    return catalog_dir() / f"detections_w4_{split}.parquet"
+def catalogue_path(split: str, detector: str = "baseline") -> Path:
+    """The baseline's filename is UNCHANGED; the promoted one sits beside it.
+
+    `preregistered.promotion.keep_baseline_catalogue` is validated true, so
+    this never overwrites the product the W3b gate was measured on.
+    """
+    tag = "" if detector == "baseline" else f"{detector}_"
+    return catalog_dir() / f"detections_w4_{tag}{split}.parquet"
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--split", choices=("parity", "all"), default="parity")
+    ap.add_argument("--detector", choices=("baseline", "adaptive"),
+                    default="baseline",
+                    help="which detector's shards to assemble")
     a = ap.parse_args()
 
     cfg = load_config()
-    whash = work_hash_w4()
-    lic, exc, pri = licensed_cells(), excluded_cells(), primary_cell()
+    whash = work_hash_for(a.detector)
+    lic = licensed_for(a.detector)
+    exc = excluded_for(a.detector)
+    pri = primary_for(a.detector)
+    unit = "x" if a.detector == "baseline" else ""
 
-    led = ledger_path(a.split)
+    led = ledger_path(a.split, a.detector)
     done = read_ledger(led, whash)
     if not done:
         raise SystemExit(
             f"no ledger rows under the current work hash {whash[:16]}; "
-            f"run pipelines/detect_frames.py --split {a.split} first")
-    print(f"W4 stage 3: assembling the catalogue ({a.split})")
+            f"run pipelines/detect_frames.py --detector {a.detector} "
+            f"--split {a.split} first")
+    print(f"W4 stage 3: assembling the catalogue "
+          f"({a.detector}, {a.split})")
     print(f"  work hash  {whash[:16]}")
     print(f"  {len(done)} frames carry a current ledger row")
 
     frames, bad_hash, missing = [], [], []
     for key, row in sorted(done.items(), key=lambda kv: int(kv[0])):
         i = int(row["frame_index"])
-        sp = shard_path(a.split, i)
+        sp = shard_path(a.split, i, a.detector)
         if not sp.exists():
             missing.append(i)
             continue
@@ -92,7 +106,7 @@ def main() -> int:
         raise SystemExit("no shards to assemble")
 
     cat = pd.concat(frames, ignore_index=True)
-    cat = schema.stamp(cat, detector="baseline", eps_split=a.split,
+    cat = schema.stamp(cat, detector=a.detector, eps_split=a.split,
                        primary=pri, licensed_cells=lic)
     cat = cat[list(schema.COLUMNS)]
     cat["frame_index"] = cat["frame_index"].astype("int64")
@@ -101,7 +115,7 @@ def main() -> int:
 
     schema.validate(cat, licensed_cells=lic, excluded_cells=exc, primary=pri)
 
-    out = catalogue_path(a.split)
+    out = catalogue_path(a.split, a.detector)
     tables.write_table(cat, out, required=schema.COLUMNS)
     print(f"\n{len(cat)} detections -> {out}")
 
@@ -111,13 +125,15 @@ def main() -> int:
           f"{'median area':>12s} {'p90 area':>9s} {'eps-flat':>9s}")
     nfr = cat.frame_index.nunique()
     for (r, f), g in cat.groupby(["rung", "min_area_deg2"]):
-        print(f"    {r:5.1f}x/{f:4.0f}deg2 {str(bool(g.licensed.iloc[0])):>9s} "
+        print(f"    {r:5.1f}{unit}/{f:4.0f}deg2 "
+              f"{str(bool(g.licensed.iloc[0])):>9s} "
               f"{len(g):8d} {len(g) / nfr:10.1f} "
               f"{g.area_deg2.median():12.1f} {g.area_deg2.quantile(0.9):9.1f} "
               f"{100 * g.eps_extrapolated_frac.mean():8.2f}%")
 
     p = cat[cat.primary]
-    print(f"\n  PRIMARY cell {pri['rung']}x / {pri['min_area_deg2']:.0f} deg2 "
+    print(f"\n  PRIMARY cell {pri['rung']}{unit} / "
+          f"{pri['min_area_deg2']:.0f} deg2 "
           f"({pri['detector']}, {pri['eps_split']} epsilon): {len(p)} objects")
     print(f"    {len(p) / nfr:.1f} per frame, median area "
           f"{p.area_deg2.median():.1f} deg2, |lat| p90 "
@@ -127,8 +143,10 @@ def main() -> int:
           f"({100 * strad / max(len(p), 1):.2f}%) -- these are the objects "
           f"constant padding would split")
 
-    write_manifest(catalog_dir() / f"detections_w4_{a.split}.manifest.json",
-                   build_manifest(
+    tag = "" if a.detector == "baseline" else f"{a.detector}_"
+    write_manifest(
+        catalog_dir() / f"detections_w4_{tag}{a.split}.manifest.json",
+        build_manifest(
         step="W4",
         inputs=[condq_cube_path(a.split),
                 *[quantile_model_path_w4(n) for n in
@@ -138,18 +156,30 @@ def main() -> int:
                 "n_detections": int(len(cat)),
                 "n_frames": int(nfr),
                 "n_rotations": int(cat.rotation.nunique()),
-                "detector": "baseline", "eps_split": a.split,
+                "detector": a.detector, "eps_split": a.split,
                 "primary": pri,
                 "licensed_cells": [[float(x), float(y)] for x, y in lic],
                 "excluded_cells": [[float(x), float(y)] for x, y in exc],
                 "n_primary": int(len(p)),
                 "n_straddling_primary": strad,
-                "note": "One row per (frame, cell, object).  `licensed` is "
-                        "False for 1.6x/4deg2, which failed the W3b gate at "
-                        "1.60 sigma: kept so the restriction stays auditable, "
-                        "flagged so no statistic defaults to it.  Nothing is "
-                        "filtered on a KMAS match or its absence (hard "
-                        "rule 8); W4 does not read KMAS at all."}))
+                "note": ("One row per (frame, cell, object).  Nothing is "
+                         "filtered on a KMAS match or its absence (hard "
+                         "rule 8); W4 does not read KMAS at all.  "
+                         + ("`licensed` is False for 1.6x/4deg2, which failed "
+                            "the W3b gate at 1.60 sigma: kept so the "
+                            "restriction stays auditable, flagged so no "
+                            "statistic defaults to it."
+                            if a.detector == "baseline" else
+                            "The adaptive detector was PROMOTED by stage 5's "
+                            "pre-registered rule (6/6 gate cells against the "
+                            "baseline's 5/6, recovery 6/6), so all six cells "
+                            "are licensed and there is nothing to exclude.  "
+                            "k = 3.0 is the PUBLISHED value for 304 A "
+                            "(arXiv:2609.00225 IV.1), taken from outside this "
+                            "project's results so the promoted primary is not "
+                            "the best margin picked after seeing the margins. "
+                            " The baseline catalogue is kept, not "
+                            "overwritten."))}))
     return 0
 
 

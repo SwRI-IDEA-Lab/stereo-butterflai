@@ -21,10 +21,11 @@ butterflai2. The scientific plan is [OUTLINE.md](OUTLINE.md) — **read §3
 |---|---|
 | [OUTLINE.md](OUTLINE.md) | the science, the twelve workstreams W0–W11, and the kill criterion |
 | [docs/conventions.md](docs/conventions.md) | **normative.** Coordinates, formats, pre-registration, machine limits |
-| [docs/known_dirt.md](docs/known_dirt.md) | D1–D23: every defect that can silently corrupt a result, and its guard |
+| [docs/known_dirt.md](docs/known_dirt.md) | D1–D25: every defect that can silently corrupt a result, and its guard |
 | [docs/results/w0-scaffolding.md](docs/results/w0-scaffolding.md) | **the W0 results report**, with figures: what the scaffolding measured while being built |
 | [docs/results/w1-harvest-ingest.md](docs/results/w1-harvest-ingest.md) | **the W1 results report**: the mirror, the cube, and what the full archive turned out to contain |
-| [docs/results/w4-detection.md](docs/results/w4-detection.md) | **the W4 results report**: the catalogue, the wrap measurement, and KMAS recall |
+| [docs/results/w4-detection.md](docs/results/w4-detection.md) | **the W4 results report**: the catalogue, the wrap measurement, KMAS recall, and **§9, the gated upgrade and the PROMOTE verdict** |
+| [docs/notes/fragmentation.md](docs/notes/fragmentation.md) | **open question parked for W5**: half the recovered sunspot groups share an EUV object; what splitting them would cost, and why it is not a decision yet |
 | `research_notes/STEREO EUV active region tracking/` | what was measured first-hand during scoping |
 
 ## Setup
@@ -120,7 +121,7 @@ stereo_butterflai/
   geometry/ kernels ephemeris emission seams png_markers           (W2)
   photometry/ clv efficiency condition decompose gate              (W3)
   photometry/quantile_eps.py  the brightness-dependent epsilon        (W3b)
-  detect/ baseline attributes qc                         (W3 provisional, W4)
+  detect/ baseline attributes qc adaptive                (W3 provisional, W4)
   catalog/schema.py          the detection table, validated ON WRITE   (W4)
   crosslink/ kmas_reference benchmark    KMAS recall; selects nothing  (W4)
   track/ crosslink/ catalog/ stats/                                (W5..W9)
@@ -155,11 +156,17 @@ pipelines/
   condition_cube_q.py        W4 stage 1: both conditioned_q cubes
   detect_frames.py           W4 stage 2: detect, attribute, QC, shard
   build_catalogue.py         W4 stage 3: re-hash, assemble, validate
-  benchmark_kmas.py          W4 stage 4: near-side recall (RECALL ONLY)
+  benchmark_kmas.py          W4 stage 4: near-side recall (RECALL ONLY);
+                             --detector adaptive re-measures it for the
+                             promoted catalogue -- recall never transfers
+  test_h1_upgrade.py         W4 stage 5: THE GATE, re-run on the upgrade
   run_w4.sh                  the whole W4 chain, detachable
-  verify_w4.py               33 cross-checks against things W4 did not write
+  verify_w4.py               40 cross-checks against things W4 did not write
   w4_report_numbers.py       every number in the W4 report
-  make_w4_figures.py         the W4 figure set h01-h05, h08
+  make_w4_figures.py         the W4 figure set h01-h09
+  probe_fragmentation.py     would splitting blended regions help?  (diagnostic;
+                             outside the hashed stage chain -- see
+                             docs/notes/fragmentation.md)
   make_fixtures.py           synthetic fixture (--check verifies reproducibility)
   make_real_fixture.py       reduce downloaded FITS into the committed fixture
   make_kmas_fixture.py       extract the KMAS excerpt incl. its F2 defect
@@ -170,9 +177,8 @@ data/ output/                gitignored, on /d0
 
 ## Status
 
-**W0, W1, W2, W3 and W3b are complete, and W4 is complete through stage 4**
-(detection, the catalogue and the KMAS benchmark; the adaptive upgrade and the
-figure set are not done -- see the W4 report §10). See the reports:
+**W0, W1, W2, W3, W3b and W4 are complete**, through stage 5 and the
+promotion. See the reports:
 [w0-scaffolding.md](docs/results/w0-scaffolding.md),
 [w1-harvest-ingest.md](docs/results/w1-harvest-ingest.md),
 [w2-geometry.md](docs/results/w2-geometry.md),
@@ -205,11 +211,68 @@ and [w4-detection.md](docs/results/w4-detection.md).
 > assumed: 99.16% of group-days fall within 90 deg of our SPICE sub-Earth
 > longitude, p99 separation 85.5 deg.
 >
-> **Next is stage 5**: the adaptive `mu + k*sigma` upgrade, pre-registered in
-> commit `c6e18a3`, which becomes primary only if it passes the same gate in
-> at least as many cells. Re-read the Hamada dataset paper first -- the
-> research note marks it partially unverified, and the reimplementation is the
-> **single-channel subset** of the published method.
+> ### Stage 5 gated a second detector, and the verdict is PROMOTE.
+>
+> The pre-registered adaptive threshold `mu + k*sigma` over |lat| <= 60 passes
+> the gate **6 of 6** cells (sigma 0.07-0.31) against the baseline's **5 of
+> 6**, with signal recovery **6 of 6** (0.77-1.20). The rule -- *gate_cells
+> >= 5 AND recovery >= 0.5* -- was committed before the run.
+>
+> **The promoted catalogue is `output/catalog/detections_w4_adaptive_parity.parquet`**:
+> 220 039 detections, primary cell **k = 3.0 / 15 deg2, 24 212 objects,
+> 9.9/frame**. Build it with `bash pipelines/run_w4.sh --promote`.
+>
+> **The baseline catalogue is kept, and that is enforced, not intended.**
+> `preregistered.promotion.keep_baseline_catalogue` is validated true; the
+> three detection products sit on three distinct resume keys (detect
+> `edf5874a`, upgrade `f277d62c`, promoted `e83b7071`). The baseline is the
+> evidence behind the gate transfer above -- overwriting it would make the
+> promotion unauditable.
+>
+> **Two caveats travel with the verdict, always.** (1) **sigma = frac_m *
+> sqrt(N / n_bins) exactly**, and the promoted primary holds **0.410** of the
+> baseline's objects, so roughly half the margin is counting, not physics.
+> Quote the decomposition, never sigma alone. (2) **Recall belongs to a
+> detector, never to the data.** Both curves are measured; never pair one
+> catalogue's completeness with the other's objects.
+>
+> ### The promotion cost completeness, and that is an open PI decision.
+>
+> The promoted catalogue recovers **0.5292** of near-side KMAS groups at its
+> primary cell against the baseline's **0.9265**, on the same 7235 group-days
+> -- and every adaptive cell is below every baseline cell (0.7273 loosest
+> against 0.8915 strictest). The curve keeps its shape (flat, 0.4419-0.5512),
+> so it is usable; it is simply much lower. Blending falls with it: **0.1533**
+> of recovered groups share an EUV object against the baseline's 0.4674.
+>
+> **This does NOT revise the verdict and must not** -- the rule was
+> pre-registered on the gate and recovery, and KMAS selects nothing (hard rule
+> 8, decision D4). The near-side statistic now *disfavours* the promoted
+> detector, which is exactly when that rule earns its keep.
+>
+> **What is open: which catalogue W5 tracks.** Headline A (far-side identity)
+> is bought in completeness; Headline B (active longitudes) is bought in the
+> systematic, and the two detectors are better at opposite ones. The two
+> headlines may want different catalogues; a middle cell (k = 2.5 / 4, gate
+> 0.22, recall 0.7273) exists and is already scored. See the W4 report section
+> 11. **Do not start W5 against Headline A without that decision.**
+>
+> **The re-read the plan required found the upgrade attributed to the wrong
+> paper (D24).** `mu + k*sigma` with k = 3 for 304 A is **Jha et al.,
+> arXiv:2609.00225** (accepted ApJS) section IV.1, not Hamada et al. 2024,
+> which states no multiplier. Two further gaps, reported rather than hidden:
+> the published statistic is **iteratively sigma-clipped** where the
+> pre-registration names plain moments (sigma_clipped is 0.392 of sigma_plain
+> here, so they are different rules -- both are run, the pre-registered one
+> decides, and the clipped one passes only 5 of 6), and the published area
+> floor (~120 MSH = 2.48 deg2) is **below** both of ours, so the floors are
+> not inherited from it.
+>
+> **A sigma-based threshold is activity-dependent**, where the baseline's is
+> not: level(k=3) runs 3.945 -> 4.070 (+3.2%) from the quiet third of frames
+> to the active third, against the baseline rung's +0.1%. sigma_field also
+> rises +24.7% over the series while the quiet Sun falls 17.2%. Both are
+> measured, plotted (h07) and carried to W9 as selection effects.
 
 > ### W3b re-ran the gate with a brightness-dependent ε, and it PARTIALLY passes.
 >
@@ -379,7 +442,8 @@ python pipelines/verify_w1.py                # 44 independent cross-checks
 python pipelines/verify_w3.py                # epsilon and the gate, cross-checked
 python pipelines/verify_w3b.py               # the brightness-dependent eps, cross-checked
 python pipelines/w3_report_numbers.py        # every number in both W3 reports
-python pipelines/verify_w4.py                # 33 cross-checks incl. the W3b gate transfer
+python pipelines/verify_w4.py                # 44 cross-checks incl. the W3b gate transfer
+bash   pipelines/run_w4.sh --promote --detach   # rebuild the promoted catalogue
 python pipelines/w4_report_numbers.py        # every number in the W4 report
 pytest -q
 python pipelines/make_w0_figures.py --native <dir-with-one-native-frame>

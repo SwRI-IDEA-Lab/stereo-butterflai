@@ -21,7 +21,8 @@ import yaml
 __all__ = ["Config", "load_config", "config_hash", "section_hash", "repo_root",
            "CONFIG_PATH", "INGEST_SECTIONS", "GEOMETRY_SECTIONS",
            "PHOTOMETRY_SECTIONS", "PHOTOMETRY_Q_SECTIONS",
-           "DETECT_SECTIONS"]
+           "DETECT_SECTIONS", "UPGRADE_SECTIONS",
+           "PROMOTION_SECTIONS"]
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CONFIG_PATH = REPO_ROOT / "config" / "project.yaml"
@@ -76,6 +77,7 @@ class Preregistered:
     #: verdict, the primary cell W5 tracks, the KMAS rules (recall only, and
     #: it selects nothing), and the upgrade's own ladder and promotion rule.
     detection: dict
+    promotion: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -189,6 +191,36 @@ DETECT_SECTIONS = (
     "preregistered.detection",
 )
 
+#: Config sections W4 STAGE 5 -- the gated upgrade -- depends on.  A SUPERSET
+#: of :data:`DETECT_SECTIONS`, because the upgrade's signal-recovery run reads
+#: W3b's injected blob and quantile ladder out of ``preregistered.second_attempt``
+#: and would otherwise be keyed on a hash that does not cover something it
+#: reads -- the converse of defect D23, and the same silent fault.
+#:
+#: Separate from ``DETECT_SECTIONS`` for the W3b reason: naming the extra block
+#: here restamps NOTHING.  Stages 1-4 keep their own key, so registering stage 5
+#: does not declare 2446 finished shards or the catalogue stale.
+UPGRADE_SECTIONS = DETECT_SECTIONS + (
+    "preregistered.second_attempt",
+)
+
+#: Config sections the PROMOTED (adaptive) detection products depend on.
+#:
+#: A FOURTH key, and each of the three reasons is a product that must not go
+#: stale.  ``DETECT_SECTIONS`` is untouched, so the baseline's 2446 shards and
+#: its catalogue stay addressable and rebuildable -- they are the evidence
+#: behind the gate transfer.  ``UPGRADE_SECTIONS`` is untouched, so stage 5's
+#: own 2446 shards and the gate verdict that licensed this promotion do not
+#: need two hours of re-running to stay readable.  And naming
+#: ``preregistered.promotion`` here means an edit to the promoted primary
+#: restamps the promoted catalogue and nothing else.
+#:
+#: ``preregistered.second_attempt`` is absent: the promoted detector reads the
+#: conditioned cube, not the injection.
+PROMOTION_SECTIONS = DETECT_SECTIONS + (
+    "preregistered.promotion",
+)
+
 
 def section_hash(raw: dict[str, Any], sections: Sequence[str]) -> str:
     """SHA-256 over NAMED SECTIONS of the config, same construction as above.
@@ -283,6 +315,7 @@ def load_config(path: str | Path | None = None, *, reload: bool = False) -> Conf
             mu_floor_robustness=float(pre["mu_floor_robustness"]),
             winner_rule=str(pre["winner_rule"]),
             second_attempt=dict(pre.get("second_attempt", {})),
+            promotion=(dict(pre["promotion"]) if pre.get("promotion") else None),
             detection=dict(pre.get("detection", {})),
         ),
         raw=raw,
@@ -521,6 +554,38 @@ def _validate(cfg: Config) -> None:
             )
         if not det["upgrade"]["k_ladder"]:
             raise ValueError("preregistered.detection.upgrade.k_ladder is empty")
+
+    promo = getattr(p, "promotion", None)
+    if promo:
+        ladder = [float(k) for k in p.detection["upgrade"]["k_ladder"]]
+        floors = [float(f) for f in p.min_area_deg2]
+        lic = [tuple(map(float, c)) for c in promo["licensed_cells"]]
+        exc = [tuple(map(float, c)) for c in promo["excluded_cells"]]
+        if set(lic) | set(exc) != {(k, a) for k in ladder for a in floors}:
+            raise ValueError(
+                "preregistered.promotion licensed + excluded cells must be "
+                "EXACTLY the k ladder x area-floor grid")
+        if set(lic) & set(exc):
+            raise ValueError("a cell cannot be both licensed and excluded")
+        pr = promo["primary"]
+        if (float(pr["rung"]), float(pr["min_area_deg2"])) not in set(lic):
+            raise ValueError(
+                "preregistered.promotion.primary is not a licensed cell")
+        if float(pr["rung"]) not in ladder:
+            raise ValueError(
+                f"preregistered.promotion.primary.rung {pr['rung']} is not on "
+                f"the pre-registered k ladder {ladder}; the promoted primary "
+                "must be a cell the gate actually scored")
+        if pr["detector"] != "adaptive":
+            raise ValueError(
+                "preregistered.promotion.primary.detector must be 'adaptive'; "
+                "the promotion block exists only to carry the upgrade")
+        if not promo.get("keep_baseline_catalogue", False):
+            raise ValueError(
+                "preregistered.promotion.keep_baseline_catalogue must be "
+                "true: the baseline catalogue is the evidence the W3b gate "
+                "was measured on, and deleting it would make the promotion "
+                "unauditable")
 
     # ------------------------------------------------ W3 pre-registration
     if p.eps_unit_at_mu != 1.0:

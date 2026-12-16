@@ -41,6 +41,9 @@ W4_HISTORICAL = {
     "1007", "49.6", "50.0",
     # The pre-registered upgrade ladder, config/project.yaml.
     "2.5", "3.0", "3.5", "0.5",
+    # Literature identifiers for the upgrade's source (defect D24): the arXiv
+    # id and the ApJ volume of the paper it is NOT.  Not measurements.
+    "2609.00225", "977", "1538", "4357", "8636",
     # Section and defect numbers, and the hash the restart moved FROM.
     "e016d622",
 }
@@ -62,7 +65,8 @@ from _w3_common import (cube_path, geometry_cube_path,
 from _w4_common import (all_cells, catalog_dir, condq_cube_path,          # noqa: E402
                         detect_dir, excluded_cells, kmas_csv_path,
                         licensed_cells, primary_cell,
-                        quantile_model_path_w4, work_hash_w4)
+                        promoted_primary_cell, quantile_model_path_w4,
+                        work_hash_w4)
 
 OK: list = []
 BAD: list = []
@@ -631,6 +635,160 @@ def main() -> int:
           not empty,
           "; ".join(empty) if empty else
           "naming a figure in prose is not showing it")
+
+    # ------------------------------------------------------------------
+    say("\n15. stage 5: the upgrade's objects, recomputed from the cube")
+    # ------------------------------------------------------------------
+    # The decisive check for stage 5, and the mirror of check 7.  Check 7
+    # proved the BASELINE's objects are W3b's.  This proves the upgrade's
+    # objects are the baseline's MORPHOLOGY at a different level -- so a
+    # difference in the two gate verdicts is attributable to the threshold
+    # policy and to nothing else, which is the only claim stage 5 makes.
+    from stereo_butterflai.detect import adaptive, baseline   # noqa: PLC0415
+    upg_led = detect_dir() / ".upgrade_done.jsonl"
+    if not upg_led.exists():
+        say("   (stage 5 has not run)")
+    else:
+        from _w4_common import work_hash_upgrade              # noqa: PLC0415
+        rows = read_ledger(upg_led, work_hash_upgrade())
+        say(f"   {len(rows)} frames in the stage-5 ledger")
+        cube = store.open_cube(condq_cube_path("parity"))
+        band = float(load_config().preregistered.detection["upgrade"]
+                     ["stat_band_deg"])
+        floors = sorted(load_config().preregistered.min_area_deg2)
+        keys = sorted(rows, key=int)
+        sample = keys[::max(1, len(keys) // 25)][:25]
+        worst_lvl, worst_n, ncmp = 0.0, 0, 0
+        for k in sample:
+            r = rows[k]
+            i = int(r["frame_index"])
+            c = cube.contrast.isel(time=i).values.astype("float64")
+            if r.get("wedge_finite_masked"):
+                continue            # the masked frames need frame_geometry
+            lvl = adaptive.adaptive_level(c, 3.0, lat_limit=band)
+            worst_lvl = max(worst_lvl, abs(lvl - float(r["level_k3"])))
+            # and the objects at that level are the baseline's, exactly
+            lab_a, ar_a, _ = adaptive.detect_adaptive(c, 3.0, floors[0],
+                                                      lat_limit=band)
+            _lab_b, ar_b = baseline.detect(c, float("nan"), floors[0],
+                                           absolute=lvl)
+            worst_n = max(worst_n, abs(len(ar_a) - len(ar_b)))
+            ncmp += 1
+        say(f"   {ncmp} frames recomputed from the cube")
+        say(f"   worst |level(k=3) - ledger| {worst_lvl:.3e}")
+        check("the recorded adaptive level is reproducible from the cube",
+              ncmp > 0 and worst_lvl < 1e-9,
+              f"worst {worst_lvl:.3e}")
+        check("the upgrade's objects ARE the baseline's morphology",
+              ncmp > 0 and worst_n == 0,
+              f"worst object-count difference {worst_n}")
+
+    # ------------------------------------------------------------------
+    say("\n16. stage 5: the clipped statistic cannot have decided anything")
+    # ------------------------------------------------------------------
+    # The one way stage 5 could become a second bite at a pre-registered
+    # criterion: run two statistics, then quote whichever passed.  The
+    # promotion verdict is RECOMPUTED here from the gate table's plain rows,
+    # against the manifest the pipeline wrote, so agreement is a measurement.
+    import json                                               # noqa: PLC0415
+    gpath = detect_dir() / "upgrade_gate.parquet"
+    rpath = detect_dir() / "upgrade_recovery.parquet"
+    mpath = detect_dir() / "upgrade.manifest.json"
+    if not (gpath.exists() and rpath.exists() and mpath.exists()):
+        say("   (stage 5 has not written its tables)")
+    else:
+        g = pd.read_parquet(gpath)
+        rr = pd.read_parquet(rpath)
+        man = json.loads(mpath.read_text())["params"]
+        check("every clipped row is marked as not deciding",
+              not bool(g[g.policy == "clipped"].decides.any())
+              and not bool(rr[rr.policy == "clipped"].decides.any()),
+              "the published sigma-clip is a diagnostic (D24)")
+        gm = float(load_config().preregistered.gate_max_sigma)
+        rmin = float(load_config().preregistered.second_attempt[
+            "signal_recovery_min"])
+        gp = g[(g.variant == "conditioned_q") & (g.policy == "plain")]
+        rp = rr[(rr.variant == "conditioned_q") & (rr.policy == "plain")]
+        n_pass = int((gp.sigma_poisson <= gm).sum())
+        rec_ok = bool((rp.recovered_vs_raw >= rmin).all())
+        want = bool(n_pass >= 5 and rec_ok)
+        say(f"   plain policy: gate {n_pass}/{len(gp)} cells, "
+            f"recovery worst {rp.recovered_vs_raw.min():.2f} "
+            f"against a floor of {rmin}")
+        gc = g[(g.variant == "conditioned_q") & (g.policy == "clipped")]
+        say(f"   clipped diagnostic, for contrast: gate "
+            f"{int((gc.sigma_poisson <= gm).sum())}/{len(gc)} cells")
+        check("the promotion verdict follows the pre-registered rule",
+              bool(man["promoted"]) == want,
+              f"recomputed {want}, manifest {man['promoted']}")
+        check("gate_max_sigma was not relaxed for the upgrade",
+              float(man["gate_max_sigma"]) == 1.0,
+              f"{man['gate_max_sigma']}")
+
+    # ------------------------------------------------------------------
+    say("\n17. stage 5 cites the paper the rule is actually in (D24)")
+    # ------------------------------------------------------------------
+    # A citation defect cannot be caught by any numeric check, and this one
+    # survived a plan, a config pre-registration and a CLAUDE.md instruction
+    # before a re-read found it.  The guard is cheap: the module that
+    # implements the rule must name its real source AND name the paper it is
+    # not, because the wrong attribution is the thing that keeps coming back.
+    src = (ROOT / "stereo_butterflai" / "detect" / "adaptive.py").read_text()
+    check("the adaptive detector names its real source",
+          "2609.00225" in src and "Jha" in src,
+          "arXiv:2609.00225 section IV.1")
+    check("and names the paper it is NOT",
+          "Hamada" in src and "D24" in src,
+          "Hamada et al. 2024 states no sigma multiplier")
+
+    # ------------------------------------------------------------------
+    say("\n18. the promoted detector measures its OWN recall (it is not inherited)")
+    # ------------------------------------------------------------------
+    # The single most inviting shortcut after a promotion: quote the
+    # baseline's completeness curve beside the promoted catalogue's objects.
+    # They are different detectors, so they are different curves, and W9's
+    # selection function would be wrong by whatever the difference is.  This
+    # check fails if the promoted table is missing, if it was written over the
+    # baseline's, or if the two tables somehow agree exactly -- which would
+    # mean one of them was copied rather than measured.
+    kb_a = catalog_dir() / "kmas_benchmark_adaptive_parity.parquet"
+    kb_b = catalog_dir() / "kmas_benchmark_parity.parquet"
+    if not kb_a.exists():
+        say("   the promoted benchmark has not been run")
+        check("the promoted catalogue has a recall curve of its own",
+              False, "kmas_benchmark_adaptive_parity.parquet is missing")
+    else:
+        ta, tb = pd.read_parquet(kb_a), pd.read_parquet(kb_b)
+        pa = promoted_primary_cell()
+        pb_ = primary_cell()
+        ra = ta[(ta.rung == float(pa["rung"]))
+                & (ta.min_area_deg2 == float(pa["min_area_deg2"]))]
+        rb = tb[(tb.rung == float(pb_["rung"]))
+                & (tb.min_area_deg2 == float(pb_["min_area_deg2"]))]
+        say(f"   promoted primary recall {ra.recovered.mean():.4f} over "
+            f"{len(ra)} group-days")
+        say(f"   baseline primary recall {rb.recovered.mean():.4f} over "
+            f"{len(rb)} group-days")
+        check("the promoted catalogue has a recall curve of its own",
+              len(ra) > 0, f"{len(ra)} group-days")
+        check("it did not overwrite the baseline's",
+              kb_a != kb_b and len(rb) > 0,
+              "two tables, two filenames, two work hashes")
+        check("the two curves are measurements, not a copy",
+              abs(float(ra.recovered.mean()) - float(rb.recovered.mean()))
+              > 1e-9,
+              f"they differ by "
+              f"{float(rb.recovered.mean()) - float(ra.recovered.mean()):+.4f}")
+        # And it must still select nothing: the promoted primary is named in
+        # config, so recall cannot have chosen it.
+        man = json.loads((catalog_dir()
+                          / "kmas_benchmark_adaptive_parity.manifest.json"
+                          ).read_text())
+        check("the promoted benchmark still selects nothing",
+              man["params"]["match_rule"]["may_select"] is False
+              and list(man["params"]["primary_cell"])
+              == [float(pa["rung"]), float(pa["min_area_deg2"])],
+              "may_select=False, primary cell from config")
 
     say(f"\n{len(OK)} checks passed, {len(BAD)} failed")
     for b in BAD:

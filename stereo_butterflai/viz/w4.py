@@ -401,9 +401,212 @@ def kmas_recall_figure(summ_mu, summ_dist, cells, mode="light"):
     return fig
 
 
+# --------------------------------------------------------------------- h09
+def completeness_figure(summ_b, summ_a, cells_b, cells_a, mode="light"):
+    """h09 -- what the promotion costs: completeness, both detectors.
+
+    Drawn because the promotion's gate margin and its completeness point in
+    OPPOSITE directions, and a report that showed only h06 would be showing
+    half of it.  Both curves are on ONE y-axis here, unlike h06's two, because
+    recall against a fixed external reference IS the same quantity for both
+    detectors -- it is the one axis on which they are directly comparable.
+
+    The ladders still differ, so the right-hand panel labels each bar with its
+    own detector's rung and never interleaves them.
+    """
+    p = palette(mode)
+    fig, axes = plt.subplots(1, 2, figsize=(12.0, 4.4),
+                             gridspec_kw={"width_ratios": [1.0, 1.15]})
+
+    ax = axes[0]
+    for summ, lab, col in ((summ_b, "baseline, 1.9x / 15 deg2",
+                            p["categorical"][0]),
+                           (summ_a, "promoted adaptive, k=3.0 / 15 deg2",
+                            p["categorical"][1])):
+        x = np.arange(len(summ))
+        ok = summ["n"] > 0
+        ax.errorbar(x[ok], summ.loc[ok, "recall"],
+                    yerr=summ.loc[ok, "recall_err"], fmt="-o", lw=1.8, ms=5,
+                    color=col, capsize=3, label=lab)
+        ax.set_xticks(x)
+        ax.set_xticklabels([str(b) for b in summ["bin"]], fontsize=7,
+                           rotation=30)
+    ax.set_xlabel(r"$\mu$ to the WINNING observer")
+    ax.set_ylabel("recall")
+    ax.set_ylim(0.0, 1.0)
+    ax.legend(fontsize=7.5, loc="lower left", framealpha=0.9)
+    ax.set_title("both curves are nearly FLAT -- and one of them is much "
+                 "lower", loc="left", fontsize=9)
+
+    ax = axes[1]
+    labs = ([f"{r}x/{f:.0f}" for r, f, _rec in cells_b]
+            + [f"k={r}/{f:.0f}" for r, f, _rec in cells_a])
+    vals = [rec for _r, _f, rec in cells_b] + [rec for _r, _f, rec in cells_a]
+    cols = ([p["categorical"][0]] * len(cells_b)
+            + [p["categorical"][1]] * len(cells_a))
+    ax.bar(labs, vals, color=cols)
+    for x, v in enumerate(vals):
+        ax.text(x, v + 0.012, f"{v:.3f}", ha="center", fontsize=7,
+                color=p["text_secondary"])
+    ax.axvline(len(cells_b) - 0.5, color=p["text_secondary"], lw=0.8,
+               ls="--")
+    ax.set_ylim(0.0, 1.05)
+    ax.set_ylabel("recall")
+    ax.set_title("every adaptive cell is less complete than every baseline "
+                 "cell", loc="left", fontsize=9)
+    ax.tick_params(axis="x", labelrotation=35)
+
+    caption(fig, "RECALL ONLY, and it selected nothing: the promoted primary "
+                 "was fixed by stage 5's pre-registered gate before this "
+                 "number existed. The promotion is a verdict about an "
+                 "observer-locked systematic; completeness is a different "
+                 "property, measured here rather than inherited from the "
+                 "baseline. W9 must carry whichever curve belongs to the "
+                 "catalogue it reads.", mode)
+    return fig
+
+
+def upgrade_gate_figure(g_up, g_base, gate_max_sigma, promoted, mode="light"):
+    """h06 -- baseline vs adaptive across each detector's own ladder.
+
+    Built in the g02 style, and deliberately NOT as one shared x-axis: the two
+    detectors do not share a ladder.  The baseline's cells are threshold
+    multiples of the band median; the upgrade's are ``mu + k*sigma``.  Drawing
+    them on one axis as though 1.9x and k=3.0 were the same rung is the
+    comparison this figure exists to avoid making.
+
+    What IS shared is the horizontal line -- the pre-registered criterion,
+    unchanged -- and that is the whole content of the comparison.
+    """
+    p = palette(mode)
+    fig, axes = plt.subplots(1, 3, figsize=(13.6, 4.5),
+                             gridspec_kw={"width_ratios": [1.0, 1.0, 1.15]})
+
+    for ax, (g, title, lab) in zip(axes[:2], (
+            (g_base, "baseline: multiple of the band median", "rung"),
+            (g_up, "adaptive upgrade: $\\mu + k\\sigma$", "k"))):
+        if g is None or not len(g):
+            ax.text(0.5, 0.5, "not run", ha="center", va="center",
+                    transform=ax.transAxes, color=p["text_secondary"])
+            ax.set_title(title, loc="left", fontsize=9)
+            continue
+        s_ = g.sort_values([lab, "min_area"])
+        labels = []
+        for x, (_, r) in enumerate(s_.iterrows()):
+            ok = bool(r.sigma_poisson <= gate_max_sigma)
+            ax.bar(x, r.sigma_poisson, 0.76,
+                   color=STATUS["good"] if ok else STATUS["critical"])
+            labels.append(f"{r[lab]:g}{'x' if lab == 'rung' else ''}"
+                          f"/{r.min_area:.0f}")
+        ax.axhline(gate_max_sigma, color=p["text_primary"], ls="--", lw=1.4)
+        # headroom, so the criterion line is never flush with the frame and a
+        # cell that only just passes is still visibly below it
+        ax.set_ylim(0.0, max(1.18 * gate_max_sigma,
+                             1.12 * float(s_.sigma_poisson.max())))
+        ax.set_xticks(range(len(labels)))
+        ax.set_xticklabels(labels, rotation=90, fontsize=7)
+        n_ok = int((s_.sigma_poisson <= gate_max_sigma).sum())
+        ax.set_title(f"{title}\n{n_ok} of {len(s_)} cells pass",
+                     loc="left", fontsize=9)
+        ax.set_ylabel("spurious observer-locked $m{=}3$  "
+                      "($\\sigma$, Poisson)")
+        ax.set_xlabel(f"{'rung' if lab == 'rung' else 'k'} / area floor "
+                      "(deg$^2$)")
+
+    # The criterion that actually decided, stated as text rather than drawn as
+    # a fourth bar chart nobody can read.
+    ax = axes[2]
+    ax.axis("off")
+    verdict = "PROMOTED" if promoted else "NOT PROMOTED"
+    col = STATUS["good"] if promoted else STATUS["warning"]
+    ax.text(0.0, 0.96, "the pre-registered promotion rule", fontsize=9.5,
+            color=p["text_primary"], weight="bold", va="top")
+    ax.text(0.0, 0.86, "gate_cells $\\geq$ 5  AND  recovery $\\geq$ 0.5",
+            fontsize=9, color=p["text_primary"], va="top", family="monospace")
+    def _score(g):
+        if g is None or not len(g):
+            return 0, 0
+        return int((g.sigma_poisson <= gate_max_sigma).sum()), int(len(g))
+    n_up, t_up = _score(g_up)
+    n_bs, t_bs = _score(g_base)
+    body = (f"committed in c6e18a3, before the run\n\n"
+            f"baseline  {n_bs} of {t_bs} cells pass\n"
+            f"adaptive  {n_up} of {t_up} cells pass\n\n"
+            f"The gate is only half the rule. A detector\n"
+            f"that flattens the systematic by detecting\n"
+            f"less passes the gate and fails recovery;\n"
+            f"figure h07 and the report give both.\n\n"
+            f"The threshold FORM is published\n"
+            f"(arXiv:2609.00225 IV.1, k=3 for 304 A);\n"
+            f"k=2.5 and 3.5 bracket it here. It is not\n"
+            f"Hamada et al. 2024, which states no k.")
+    ax.text(0.0, 0.76, body, fontsize=8, color=p["text_secondary"], va="top")
+    ax.text(0.0, 0.06, verdict, fontsize=13, color=col, weight="bold")
+
+    caption(fig, "h06 -- the gate applied to both detectors through the same "
+                 "unchanged criterion. The two ladders are drawn on separate "
+                 "axes because they are not the same ladder: a baseline rung "
+                 "is a multiple of the frame's band median, an upgrade cell "
+                 "is mu + k sigma of that band. Only the dashed line is "
+                 "shared, and only it is the comparison.", mode)
+    return fig
+
+
+def sigma_drift_figure(st, mode="light"):
+    """h07 -- sigma_field against time, the drift a width-based rule imports.
+
+    Chatzistergos' warning in concrete form: a threshold built on a width
+    inherits whatever that width does over a solar cycle. The panel beside it
+    is the quiet-Sun level on the same time axis, so the reader can see
+    whether the two drift together or apart.
+    """
+    p = palette(mode)
+    t = pd.to_datetime(st["t_obs"], utc=True)
+    yr = (t - t.min()).dt.total_seconds() / (365.25 * 86400.0)
+    fig, axes = plt.subplots(3, 1, figsize=(12.4, 7.6), sharex=True)
+
+    for ax, col, lab, c in (
+            (axes[0], "sigma_field", r"$\sigma_{field}$ (conditioned)", 0),
+            (axes[1], "mu_field", r"$\mu_{field}$ (conditioned)", 1),
+            (axes[2], "quiet_sun", "quiet Sun (DN/s), for scale", 2)):
+        v = st[col].to_numpy(dtype=float)
+        ax.plot(t, v, lw=0.5, alpha=0.45, color=p["categorical"][c])
+        k = 55
+        if len(v) > k:
+            sm = pd.Series(v).rolling(k, center=True, min_periods=k // 3).median()
+            ax.plot(t, sm, lw=2.0, color=p["categorical"][c])
+        sl = np.polyfit(yr, v, 1)[0]
+        ax.plot(t, np.polyval(np.polyfit(yr, v, 1), yr), ls="--", lw=1.3,
+                color=p["text_primary"])
+        ax.set_ylabel(lab)
+        ax.text(0.005, 0.90, f"linear trend {sl:+.4g} per year "
+                             f"({sl * float(yr.max()) / float(np.mean(v)) * 100:+.1f}% "
+                             f"over the window)",
+                transform=ax.transAxes, fontsize=8, color=p["text_primary"])
+
+    if "sigma_clipped" in st.columns:
+        axes[0].plot(t, st["sigma_clipped"].to_numpy(dtype=float), lw=0.5,
+                     alpha=0.5, color=p["categorical"][3])
+        axes[0].text(0.005, 0.74, "lower trace: the published iterative "
+                                  "sigma-clip (diagnostic; the pre-registered "
+                                  "statistic is the plain one)",
+                     transform=axes[0].transAxes, fontsize=7.5,
+                     color=p["categorical"][3])
+    axes[0].set_title("A sigma-based threshold inherits whatever sigma does",
+                      loc="left", fontsize=9)
+    axes[-1].set_xlabel("date")
+    caption(fig, "h07 -- sigma_field per frame over the science window, with "
+                 "mu_field and the quiet-Sun level beneath it on the same "
+                 "axis. Plotted because the upgrade's threshold is built on a "
+                 "width: whatever trend sigma carries, the threshold carries "
+                 "too. Trends are a straight-line fit over the window, not a "
+                 "cycle model.", mode)
+    return fig
+
+
 # --------------------------------------------------------------------- all
 def all_figures(frame, quiet, cat, strip, wedges, summ_mu, summ_dist,
-                cells, out_dir):
+                cells, out_dir, upgrade=None, completeness=None):
     """Render whatever W4 products exist, light and dark."""
     from .style import save_both_modes
     made = []
@@ -431,4 +634,19 @@ def all_figures(frame, quiet, cat, strip, wedges, summ_mu, summ_dist,
         made += save_both_modes(
             lambda m: kmas_recall_figure(summ_mu, summ_dist, cells, m),
             out_dir, "h08_kmas_recall")
+    if upgrade is not None:
+        made += save_both_modes(
+            lambda m: upgrade_gate_figure(
+                upgrade["gate_up"], upgrade["gate_base"],
+                upgrade["gate_max_sigma"], upgrade["promoted"], m),
+            out_dir, "h06_upgrade_gate")
+        made += save_both_modes(
+            lambda m: sigma_drift_figure(upgrade["stats"], m),
+            out_dir, "h07_sigma_drift")
+    if completeness is not None:
+        made += save_both_modes(
+            lambda m: completeness_figure(
+                completeness["summ_b"], completeness["summ_a"],
+                completeness["cells_b"], completeness["cells_a"], m),
+            out_dir, "h09_completeness")
     return made

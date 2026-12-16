@@ -290,8 +290,11 @@ morphological closing/opening, connected components **on a longitudinally double
 longitude wraps**, cos(lat) area weighting. Measured baseline behaviour at 1.9× background with a
 15 deg² floor: **13 objects/frame** (PNG era, 6 h cadence), 22 at native FITS resolution with the
 same floor.
-Candidate upgrades, in order of transferability: **Hamada et al. 2024** (same data, released
-MATLAB code — detection only, no tracking, per-date lookup-table thresholds);
+Candidate upgrades, in order of transferability: **Jha et al. 2026** (arXiv:2609.00225, accepted
+ApJS) — the adaptive `mu + k*sigma` rule W4 stage 5 implements, k = 3 for 304 Å, §IV.1; **Hamada
+et al. 2024** (same data, released MATLAB code — detection only, no tracking, per-date
+lookup-table thresholds, and **no sigma multiplier**: its threshold is the interface of a bimodal
+pixel distribution. Conflating the two is defect **D24**);
 **Illarionov et al. 2020**, the only published CNN run on Carrington synoptic maps (CDF histogram
 matching to remove limb brightening, pole-centric reprojection above 50°); **FarNet-II**, an
 attention U-Net with bidirectional ConvLSTM over a temporal stack of equirectangular maps whose

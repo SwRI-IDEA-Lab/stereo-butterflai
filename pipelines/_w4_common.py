@@ -20,13 +20,17 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from stereo_butterflai.config import DETECT_SECTIONS, load_config, section_hash
+from stereo_butterflai.config import (DETECT_SECTIONS, PROMOTION_SECTIONS,
+                                      UPGRADE_SECTIONS, load_config,
+                                      section_hash)
 
 __all__ = [
-    "PREFIX", "work_hash_w4", "detect_dir", "catalog_dir",
+    "PREFIX", "work_hash_w4", "work_hash_upgrade", "work_hash_promoted",
+    "detect_dir", "catalog_dir", "cells_for", "primary_for", "is_licensed_for",
     "condq_cube_path", "quantile_model_path_w4", "object_shard_dir",
     "licensed_cells", "excluded_cells", "all_cells", "primary_cell",
-    "is_licensed", "kmas_csv_path",
+    "is_licensed", "kmas_csv_path", "promoted_cells", "promoted_primary_cell",
+    "is_licensed_promoted", "work_hash_for", "licensed_for", "excluded_for",
 ]
 
 #: Log/state file prefix, so W4's runner files sit beside W1's, W2's and W3's
@@ -38,6 +42,34 @@ def work_hash_w4() -> str:
     """The ONE W4 work hash.  Never recomputed at a call site."""
     cfg = load_config()
     return section_hash(cfg.raw, DETECT_SECTIONS)
+
+
+def work_hash_promoted() -> str:
+    """The ONE hash for the PROMOTED (adaptive) detection products.
+
+    A fourth key, and each of three products is why.  The baseline keeps
+    ``work_hash_w4`` so its 2446 shards stay addressable -- they are the
+    evidence behind the gate transfer.  Stage 5 keeps ``work_hash_upgrade``
+    so the verdict that licensed this promotion does not need re-running to
+    stay readable.  Editing the promoted primary restamps this and nothing
+    else.
+    """
+    cfg = load_config()
+    return section_hash(cfg.raw, PROMOTION_SECTIONS)
+
+
+def work_hash_upgrade() -> str:
+    """The ONE stage-5 work hash: ``DETECT_SECTIONS`` plus W3b's second attempt.
+
+    Stage 5's signal-recovery run reads the injected blob and the quantile
+    ladder out of ``preregistered.second_attempt``, so a hash that did not
+    cover that block would let an edit to the injection pass unnoticed --
+    the converse of defect D23 and the same silent fault.  Keeping it separate
+    from :func:`work_hash_w4` is the W3b precedent: registering stage 5
+    restamps none of stages 1-4.
+    """
+    cfg = load_config()
+    return section_hash(cfg.raw, UPGRADE_SECTIONS)
 
 
 # ----------------------------------------------------------------- paths
@@ -126,3 +158,70 @@ def primary_cell() -> dict:
 
 def is_licensed(rung: float, min_area_deg2: float) -> bool:
     return (float(rung), float(min_area_deg2)) in set(licensed_cells())
+
+
+# ------------------------------------------------- the promoted ladder (W4 S9)
+def _promo() -> dict:
+    promo = load_config().preregistered.promotion
+    if not promo:
+        raise SystemExit("preregistered.promotion is absent; the adaptive "
+                         "detector has not been promoted")
+    return promo
+
+
+def promoted_cells() -> list[tuple[float, float]]:
+    """The six adaptive cells, all licensed: the upgrade passed 6 of 6."""
+    pr = _promo()
+    return ([(float(k), float(a)) for k, a in pr["licensed_cells"]]
+            + [(float(k), float(a)) for k, a in pr["excluded_cells"]])
+
+
+def promoted_primary_cell() -> dict:
+    """k = 3.0 / 15 deg2, adaptive, parity.
+
+    k is the PUBLISHED value for 304 A (arXiv:2609.00225 IV.1), taken from
+    outside this project's results precisely so that the promoted primary is
+    not the cell with the best margin chosen after seeing the margins.
+    """
+    p = _promo()["primary"]
+    return {"rung": float(p["rung"]),
+            "min_area_deg2": float(p["min_area_deg2"]),
+            "detector": str(p["detector"]), "eps_split": str(p["eps_split"])}
+
+
+def is_licensed_promoted(k: float, min_area_deg2: float) -> bool:
+    lic = {(float(r), float(a)) for r, a in _promo()["licensed_cells"]}
+    return (float(k), float(min_area_deg2)) in lic
+
+
+# --------------------------------------------------------- detector switchers
+#: ONE place that answers "which ladder, which primary, which hash" for a
+#: detector name, so a stage cannot read the baseline's ladder while writing
+#: the adaptive catalogue.  Stages take ``--detector`` and route through here.
+def cells_for(detector: str) -> list[tuple[float, float]]:
+    return all_cells() if detector == "baseline" else promoted_cells()
+
+
+def primary_for(detector: str) -> dict:
+    return primary_cell() if detector == "baseline" else promoted_primary_cell()
+
+
+def is_licensed_for(detector: str, rung: float, floor: float) -> bool:
+    return (is_licensed(rung, floor) if detector == "baseline"
+            else is_licensed_promoted(rung, floor))
+
+
+def work_hash_for(detector: str) -> str:
+    return work_hash_w4() if detector == "baseline" else work_hash_promoted()
+
+
+def licensed_for(detector: str) -> list[tuple[float, float]]:
+    return (licensed_cells() if detector == "baseline"
+            else [(float(r), float(a))
+                  for r, a in _promo()["licensed_cells"]])
+
+
+def excluded_for(detector: str) -> list[tuple[float, float]]:
+    return (excluded_cells() if detector == "baseline"
+            else [(float(r), float(a))
+                  for r, a in _promo()["excluded_cells"]])

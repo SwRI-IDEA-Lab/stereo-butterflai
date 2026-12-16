@@ -164,3 +164,58 @@ def test_recall_summary_carries_the_counts_behind_each_point():
     assert out["n"].sum() == 4
     assert out.loc[0, "recall"] == pytest.approx(0.5)
     assert out.loc[1, "recall"] == pytest.approx(1.0)
+
+
+# ------------------------------------------- recall belongs to ONE detector
+def test_the_benchmark_writes_a_separate_table_per_detector():
+    """Recall is not a property of the data; it is a property of a detector.
+
+    After the promotion there are two catalogues, and the inviting shortcut
+    is to quote the baseline's completeness curve beside the promoted
+    catalogue's objects.  The filenames and the resume keys must differ, so
+    that running the promoted benchmark cannot overwrite the evidence and
+    the two curves cannot be silently conflated.
+    """
+    import sys
+    sys.path.insert(0, str(ROOT / "pipelines"))
+    from benchmark_kmas import ledger_path, shard_path     # noqa: PLC0415
+    from _w4_common import work_hash_for                   # noqa: PLC0415
+
+    assert ledger_path("parity", "baseline") != ledger_path("parity",
+                                                            "adaptive")
+    assert shard_path("parity", 7, "baseline") != shard_path("parity", 7,
+                                                             "adaptive")
+    # the baseline's own paths are UNCHANGED, so its 1260 shards stay
+    # addressable under their original names
+    assert ledger_path("parity", "baseline").name == ".kmas_parity_done.jsonl"
+    assert work_hash_for("baseline") != work_hash_for("adaptive")
+
+
+def test_the_benchmark_detects_with_the_detector_it_is_told_to():
+    """Containment is tested against a label map, so the label map must come
+    from the same rule that wrote the catalogue being described.
+
+    Benchmarking the promoted catalogue with the baseline's morphology would
+    produce a recall number for a detector nobody is using.
+    """
+    import sys
+    sys.path.insert(0, str(ROOT / "pipelines"))
+    import benchmark_kmas                                   # noqa: PLC0415
+
+    rng = np.random.default_rng(4)
+    field = rng.normal(1.0, 0.1, size=(450, 900))
+    field[200:230, 400:460] = 6.0          # one unmistakable region
+    mu = np.full_like(field, 0.9)
+    win = np.zeros_like(field, dtype=int)
+    groups = pd.DataFrame({"group_id": [1], "lon": [172.0], "lat": [-3.0],
+                           "area_corr": [300.0], "dt_hours": [0.0]})
+
+    base = benchmark_kmas.benchmark_one_frame(
+        field, mu, win, groups, [(1.9, 15.0)], detector="baseline")
+    adap = benchmark_kmas.benchmark_one_frame(
+        field, mu, win, groups, [(3.0, 15.0)], detector="adaptive")
+    # Both find it -- the point is that they used different thresholds, which
+    # shows in the cell each row is labelled with.
+    assert bool(base.recovered.iloc[0]) and bool(adap.recovered.iloc[0])
+    assert float(base.rung.iloc[0]) == 1.9
+    assert float(adap.rung.iloc[0]) == 3.0
