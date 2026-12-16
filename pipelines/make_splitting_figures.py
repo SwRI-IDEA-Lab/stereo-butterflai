@@ -57,13 +57,15 @@ def main() -> int:
     tmp = _read(temporal_path(), "Arm B")
     gate = _read(png_gate_path(), "the PNG/FITS gate")
     ch = _read(channels_path(), "the temperature sequence")
+    cad = _read(probe_dir() / "pairs_cadence.parquet", "Arm B at 6 hours")
 
     verdict = None
     vj = probe_dir() / "png_fits_gate.json"
     if vj.exists():
         verdict = json.loads(vj.read_text())
 
-    made = viz.all_figures(out_dir, sp=sp, ct=ct, summ=summ, kin=kin,
+    made = viz.all_figures(out_dir, cad=cad, sp=sp, ct=ct, summ=summ,
+                           kin=kin,
                            tmp=tmp, gate=gate, verdict=verdict, ch=ch,
                            mk=png_channel_mk)
     for p in made:

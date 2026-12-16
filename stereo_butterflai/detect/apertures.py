@@ -71,16 +71,29 @@ def aperture_mask(lon_c: float, lat_c: float, radius_deg: float = 1.0
 
 
 def aperture_stat(field: np.ndarray, lon_c: float, lat_c: float, *,
-                  radius_deg: float = 1.0, stat: str = "median") -> float:
+                  radius_deg: float = 1.0, stat: str = "median",
+                  min_cover: float = 0.0) -> float:
     """One aperture's level on one frame.
 
     Median by default.  A mean over a small aperture that clips an object
     edge is dragged by whichever side of the edge it caught, and defect D28 is
     this project's record of what a non-robust estimator does to a statistic
     built from few samples.
+
+    ``min_cover`` is the fraction of the aperture's own cells that must carry
+    data before a value is returned at all.  It defaults to 0 -- ANY finite
+    cell answers -- which is what the 12-hour FITS arm was measured with and
+    is kept so that number does not move.  The PNG arm passes 0.5, because
+    377 PNG frames carry a no-coverage wedge above 10% and an aperture half
+    inside one would otherwise report the median of whichever half was
+    observed: a level set by the gap's edge, dressed as a measurement.  That
+    is D15's shape -- a missing observer that every guard passes.
     """
-    m = aperture_mask(lon_c, lat_c, radius_deg) & np.isfinite(field)
-    if not m.any():
+    ap = aperture_mask(lon_c, lat_c, radius_deg)
+    m = ap & np.isfinite(field)
+    n_ap = int(ap.sum())
+    if not m.any() or (min_cover > 0.0 and n_ap
+                       and m.sum() < min_cover * n_ap):
         return float("nan")
     v = field[m]
     if stat == "median":

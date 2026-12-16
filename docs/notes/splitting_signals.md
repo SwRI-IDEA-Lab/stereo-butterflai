@@ -145,7 +145,7 @@ inside the object's own footprint agree **exactly on 94.05% of 3160 pairs**
 morphological closing and opening changed the footprint. Neither is treated
 as the truth; both are in the table.
 
-## 5. Arm B — time dependence. **Weak at a 12-hour cadence.**
+## 5. Arm B — time dependence. **Weak at 12 hours, and at 6.**
 
 Per pair-run, a 1° aperture at each group's Carrington position, μ-regressed,
 over the run padded by ±2 days. Product set, complete windows with ≥ 6 epochs
@@ -192,6 +192,107 @@ the first pass extracted apertures only on frames that also held a blended
 object, so a run's padded window arrived with **5 epochs present against 9
 expected** — a truncated rise, which looks exactly like no rise. Both were
 fixed before any number above was taken.
+
+### 5.1 At 6 hours, on the PNG series — **the answer is still no**
+
+The 12-hour null above could have been a sampling result. EUV brightening
+lags photospheric emergence by ≤ 12 h here, so a 12-hour sample puts only
+2–4 frames on a rise. The 6-hourly PNG series doubles the cadence.
+
+**The design, because the obvious comparison is the wrong one.** The 6-hourly
+PNGs are the NRL composite and the 12-hourly FITS are the JPL one, so 6-h PNG
+against 12-h FITS would confound **cadence** with **product**. Three
+samplings are measured instead, all through the *same* estimator —
+`probe_splitting_signals.arm_b`, imported rather than reimplemented, so a
+difference in the answer cannot be a difference in code:
+
+| | what it is |
+|---|---|
+| `fits12` | the science frames, the published sampling, re-measured |
+| `png6` | every 6-hourly PNG epoch in each run's window |
+| `png12` | **`png6` decimated** to the epochs nearest 00 and 12 UT |
+
+`png6` against `png12` is the cadence effect with the product held fixed.
+`png12` against `fits12` is the product effect with the cadence held fixed,
+and it is the gate.
+
+**The series is a within-frame percentile in every arm.** A PNG is
+byte-scaled with an unknown per-frame mapping, so its raw index is not
+comparable across epochs and no care makes it so; the aperture's rank within
+the |lat| ≤ 70 band is. The FITS arm is therefore **re-measured in the same
+units** rather than quoted from §5, so the units are not a fourth variable —
+and what that transform costs is reported as its own row, because if the rank
+transform moved Arm B's answer then the PNG arm would not be measuring the
+published quantity whatever the PNG did.
+
+**The gate passed**, on Arm D's floors, reused so that they stay floors:
+
+| | measured | gate |
+|---|---:|---|
+| Spearman, pooled aperture percentile | **0.9594** | ≥ 0.60 |
+| agree on which aperture is brighter | **0.9195** | ≥ 0.80 |
+| matched aperture measurements | 21 820, over 10 910 epochs | ≥ 100 |
+
+**And the re-measurement reproduces §5.** `fits12` in contrast units returns
+median μ-regressed correlation **0.0607** on **n = 1023** — §5's number and
+§5's n, to four decimals — with the shuffle null at 0.1989 against §5's
+0.2084. The only change is a new requirement that an aperture have half its
+own cells covered before it reports a level, which §5 did not impose.
+
+| sampling | runs | median epochs | μ-regressed ρ | shuffle z | transient fraction |
+|---|---:|---:|---:|---:|---:|
+| FITS 12 h, contrast | 1023 | 10 | 0.0607 | 0.1989 | 0.0061 |
+| FITS 12 h, percentile | 1023 | 10 | 0.0833 | 0.2778 | 0.0060 |
+| PNG 12 h, percentile | 923 | 9 | 0.0545 | 0.1767 | 0.0060 |
+| **PNG 6 h, percentile** | **905** | **19** | **0.0418** | **0.1821** | **0.0022** |
+
+Paired on the **881 runs measured at both cadences**:
+
+| | 12 h | 6 h | median Δ | Wilcoxon p |
+|---|---:|---:|---:|---:|
+| epochs present | 9 | **19** | +10 | 10⁻¹⁴⁶ |
+| μ-regressed ρ | 0.0500 | 0.0361 | −0.0111 | 0.24 |
+| **shuffle z** | **0.1693** | **0.1726** | **+0.0668** | **0.092** |
+| lag in time of peak | 0.0 | 0.0 | 0.0 | 0.068 |
+| lag in time of half rise | 0.0 | 0.0 | 0.0 | 0.74 |
+
+**The cadence really doubled and the asynchrony statistic did not move.**
+Epochs per run go 9 → 19 at p ≈ 10⁻¹⁴⁶, which is the manipulation working;
+the signal against its own shuffle null goes 0.1693 → 0.1726, a paired shift
+of +0.07 σ that does not clear p = 0.05 and is in the *wrong* direction for
+asynchrony anyway. The μ-regressed correlation, if anything, falls. **At 6
+hours the time dependence still does not separate blended regions.**
+
+**One thing does change, and it is not evidence.** The share of runs beyond
+|z| = 2 grows at 6 h — but on **both** sides: 2.6% → 10.8% at z < −2
+(apertures moving apart) and 9.9% → 16.1% at z > +2 (moving together). That
+is what a finer sample does against a null that destroys the ordering:
+6-hourly samples are more autocorrelated than 12-hourly ones, so |z| inflates
+symmetrically whatever the data say. Only the **asymmetry** is evidence, and
+it does not change — the positive tail is the larger one at both cadences, so
+the apertures of a blended pair tend to move *together*. Anyone quoting the
+6-hour tail must quote both sides of it.
+
+**The PI's expectation held more strongly at the resolving cadence.**
+Single-frame excursions — flares and eruptions — fall from **0.0061 to
+0.0022** of epochs (pooled over both apertures, p = 3 × 10⁻⁹), and the share
+of apertures showing any at all falls from 5.5% to 4.4%. The mechanism is the
+sampling: an event that filled exactly one 12-hour frame fills two or three
+6-hour ones, so it is no longer a *single*-frame excursion. **The 12-hour
+transient fraction was an upper bound**, and what the temporal arm fails to
+find is still a rise, not a signal buried under transients.
+
+**Coverage and refusals, which are not footnotes here.** 144 of 5276 304-PNG
+epochs are refused above 10% no-coverage (§7.4), the three one-observer FITS
+frames are refused as before (D14/D15), and an aperture with less than half
+its own cells covered reports NaN rather than the median of whichever side
+the gap left — D15's shape, in this product. The 6-hour window-completeness
+bar is **stricter**, not looser: a run's padded window expects a median of 20
+epochs instead of 9, so 905 runs clear it at 6 h against 923 at 12 h and 1023
+on the FITS. The paired table above uses only runs that clear it at both.
+
+[`s08`](../results/figures/w6b/s08_cadence_light.png) shows all three panels:
+the statistic across samplings, the 881 runs at both cadences, and both tails.
 
 ## 6. Arm C — kinematic. **Weaker still, and mostly for want of a span.**
 
@@ -376,8 +477,9 @@ been "fixed" by loosening it, with the finding lost.
 one that carries separation information**, and it carries it in rank units
 (AUC 0.98 against the matched different-envelope control, agreeing between
 the pooled and same-frame comparisons) and not in field units (0.58 for the
-same quantity in quiet-Sun units). Time dependence at 12 hours does not
-separate these pairs (0.21 σ against its own shuffle null). Differential
+same quantity in quiet-Sun units). Time dependence does not
+separate these pairs at 12 hours (0.21 σ against its own shuffle null) and
+does not at 6 hours either (0.17 → 0.17 σ, paired, p = 0.09). Differential
 motion does not clear its own scatter in three runs out of four at the spans
 available. And the hotter channels, which were the most plausible of the
 four *a priori*, buy **+0.32 percentile points at 195 Å and −0.20 at
@@ -416,9 +518,13 @@ never to the data.
 - What is the **11.7%** of pairs for which a coronal channel beats 304 by
   more than 5 percentile points? Two separate loop systems under one
   chromospheric envelope would look exactly like that, and so would noise.
-- Does the 6-hour PNG cadence reveal asynchrony that 12 hours misses? The
-  gate is passed, so the question is answerable; it needs Arm B re-run on the
-  PNG series.
+- **Answered (section 5.1): no.** Doubling the cadence moves the shuffle z
+  by +0.07 sigma at p = 0.09 on 881 paired runs, in the wrong direction for
+  asynchrony. What is still open is the minority: 10.8% of runs sit beyond
+  z = -2 at 6 hours against 2.6% at 12, and that tail is inflated
+  symmetrically by autocorrelation, so isolating the part of it that is real
+  needs a null that preserves the series' own autocorrelation -- a block or
+  phase-randomised shuffle, not an epoch shuffle.
 - Is the rank/field-unit split in Arm A a property of the conditioned field's
   compressed upper tail, or of the saddle? A quantile-transformed field would
   separate the two.
@@ -437,11 +543,12 @@ python pipelines/harvest_pngs.py --phase 2 --detach    # the rest of the mirror
 python pipelines/verify_pngs.py                        # must report 0 bad
                                                        # also writes
                                                        # png_coverage.parquet
-python pipelines/make_splitting_figures.py             # s01-s07, light and dark
+python pipelines/probe_splitting_cadence.py            # Arm B at 6 h, gated
+python pipelines/make_splitting_figures.py             # s01-s08, light and dark
 ```
 
 As published: `verify_pngs.py` **15 checks, 0 failed** over the complete
-15 536-file mirror; **387 tests pass**; and `verify_w4.py` 50/0,
+15 536-file mirror; **392 tests pass**; and `verify_w4.py` 50/0,
 `verify_w5.py` 37/0 and `verify_w6.py` 41/0 still pass, with
 `config/project.yaml` untouched — the probe registers nothing, so no section
 hash moved and no upstream product went stale.
@@ -458,4 +565,6 @@ asynchrony, transients and the μ check ·
 [`s06`](../results/figures/w6b/s06_png_fits_gate_light.png) the
 PNG-against-FITS gate ·
 [`s07`](../results/figures/w6b/s07_temperature_sequence_light.png) the
-temperature sequence.
+temperature sequence ·
+[`s08`](../results/figures/w6b/s08_cadence_light.png) Arm B at 12 hours
+against Arm B at 6.

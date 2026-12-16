@@ -486,3 +486,114 @@ def test_check_png_returns_two_values_by_default_and_three_when_asked():
         "verify_pngs must reuse the decode it already paid for"
     assert "not a.sample" in src, \
         "a SAMPLED pass must not overwrite the whole-mirror coverage table"
+
+
+# ------------------------------------------------ Arm B at a 6-hour cadence
+
+def test_the_aperture_coverage_floor_refuses_a_half_observed_aperture():
+    """A median over whichever half was observed is a gap's edge, not a level.
+
+    377 PNG frames carry a no-coverage wedge above 10%.  An aperture lying
+    across one still has finite cells, so the old rule -- any finite cell
+    answers -- returns the median of the covered side and nothing marks it.
+    That is D15's shape: a missing observer every guard passes.  The default
+    stays 0 so the published 12-hour numbers do not move; the PNG arm passes
+    0.5.
+    """
+    field = np.full((grid.working_lat().size, grid.working_lon().size), 5.0)
+    m = A.aperture_mask(100.0, 0.0, 1.0)
+    rows, cols = np.nonzero(m)
+    half = rows < np.median(rows)              # blank the top half
+    field[rows[half], cols[half]] = np.nan
+
+    assert np.isfinite(A.aperture_stat(field, 100.0, 0.0)), \
+        "the default must keep answering: it is what the FITS arm measured"
+    assert np.isnan(A.aperture_stat(field, 100.0, 0.0, min_cover=0.9)), \
+        "a floor above the covered fraction must refuse the aperture"
+    assert np.isfinite(A.aperture_stat(field, 100.0, 0.0, min_cover=0.1))
+
+
+def test_a_percentile_series_is_invariant_to_a_per_frame_byte_scaling():
+    """The one property that lets a PNG series be read at all.
+
+    Each PNG frame is byte-scaled by its own unknown monotone map, so a raw
+    index series is not comparable across epochs.  The WITHIN-FRAME rank is:
+    apply any monotone map per frame and the rank series is unchanged.  Arm B
+    at 6 h rests on exactly this, so it is asserted rather than assumed.
+    """
+    rng = np.random.default_rng(7)
+    raw = rng.normal(size=(12, 400))                       # 12 frames
+    scaled = np.empty_like(raw)
+    for i in range(raw.shape[0]):                          # a DIFFERENT
+        a, b = 1.0 + 3.0 * rng.random(), rng.normal()      # monotone map
+        scaled[i] = np.expm1(a * raw[i] + b)               # per frame
+
+    def ranks(x):
+        v = np.sort(x)
+        return 100.0 * np.searchsorted(v, x, side="right") / x.size
+
+    r_raw = np.vstack([ranks(r) for r in raw])
+    r_scaled = np.vstack([ranks(r) for r in scaled])
+    assert np.allclose(r_raw, r_scaled), \
+        "a within-frame percentile must survive a per-frame monotone rescale"
+
+    # and the series statistic built on it is unchanged too
+    assert np.isclose(A.decorrelation(r_raw[:, 0], r_raw[:, 1])["rho"],
+                      A.decorrelation(r_scaled[:, 0], r_scaled[:, 1])["rho"])
+
+
+def test_the_cadence_probe_reuses_arm_b_rather_than_reimplementing_it():
+    """A cadence comparison must differ in cadence and in nothing else.
+
+    If the 6-hour arm had its own copy of the estimator, a difference in the
+    answer could be a difference in code and no reader could tell which.  The
+    probe imports ``arm_b`` and the run builder from the published module;
+    this parses the source to prove it, the way ``verify_w5.py`` check 14
+    proves ``rotation.py`` does not import ``drift.py``.
+    """
+    src = (PIPE / "probe_splitting_cadence.py").read_text()
+    assert "import probe_splitting_signals as PS" in src
+    assert "PS.arm_b(" in src and "PS.build_plan(" in src
+    assert "def arm_b" not in src, \
+        "the cadence probe must not define its own Arm B"
+    for forbidden in ("drift.py", "drift_mu.py", "predict_lon"):
+        assert forbidden not in src, \
+            f"no rotation law may enter this probe ({forbidden})"
+    assert "selects_nothing" in src and "registers_nothing" in src
+
+
+def test_the_cadence_probe_states_its_gate_before_it_runs():
+    """The floors are constants, not something computed from the result."""
+    import probe_splitting_cadence as C
+
+    assert C.GATE_MIN_RHO == 0.60 and C.GATE_MIN_ORDER_AGREE == 0.80, \
+        "the floors are Arm D's, reused so they stay floors"
+    g = C.run_gate(__import__("pandas").DataFrame(columns=["run_key", "pos",
+                                                           "y_a", "y_b"]),
+                   __import__("pandas").DataFrame(columns=["run_key", "pos",
+                                                           "y_a", "y_b"]),
+                   __import__("pandas").DataFrame(columns=["pos", "t_obs"]),
+                   __import__("pandas").DataFrame(columns=["pos", "t_obs"]))
+    assert g["pass"] is False and g["n"] == 0, \
+        "an empty comparison is UNDECIDED, never a pass"
+
+
+def test_decimation_keeps_one_epoch_per_twelve_hour_slot():
+    """png12 must be png6 decimated, not a second fetch.
+
+    Holding the product, the palette, the aperture and the estimator fixed is
+    what makes the png6/png12 difference a CADENCE difference.  The decimator
+    is the only place that could break it.
+    """
+    import pandas as pd
+
+    import probe_splitting_cadence as C
+
+    t = pd.date_range("2012-01-01", periods=16, freq="6h", tz="UTC")
+    fr = pd.DataFrame({"pos": np.arange(len(t)), "t_obs": t,
+                       "t_days": np.arange(len(t)) * 0.25})
+    out = C.decimate(fr)
+    hours = pd.to_datetime(out.t_obs, utc=True).dt.hour.unique()
+    assert set(hours) <= {0, 12}, f"kept {sorted(hours)}, not 00/12 UT"
+    assert len(out) == 8, f"{len(out)} epochs from 16, expected 8"
+    assert set(out.pos) <= set(fr.pos), "decimation must SELECT, never create"

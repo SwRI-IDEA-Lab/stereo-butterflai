@@ -195,7 +195,7 @@ stereo_butterflai/
   io/png_map.py              the 8-bit palette inverted from the frame's own
                              colours.  index 0 is NO COVERAGE, not darkness,
                              and ONLY RANK STATISTICS transfer         (W6b)
-  viz/splitting.py           the s01-s07 figure set                     (W6b)
+  viz/splitting.py           the s01-s08 figure set                     (W6b)
   catalog/ stats/                                                  (W7..W9)
                              W5 and W6 read `_w4_common.tracking_catalogue()`
                              -- the PI's choice, never a hard-coded filename
@@ -279,9 +279,12 @@ pipelines/
   probe_splitting_channels.py  Arm D, GATED on the 304 PNG reproducing the
                              304 FITS.  No physical depth is ever quoted for
                              a byte-scaled channel
+  probe_splitting_cadence.py  Arm B at 6 h on the PNG series, GATED.  Three
+                             samplings through ONE estimator; png12 is png6
+                             DECIMATED, never a second fetch
   verify_pngs.py             the PNG mirror against the listing, the ledger,
                              SPICE and the FITS cadence
-  make_splitting_figures.py  the probe figure set s01-s07
+  make_splitting_figures.py  the probe figure set s01-s08
   make_fixtures.py           synthetic fixture (--check verifies reproducibility)
   make_real_fixture.py       reduce downloaded FITS into the committed fixture
   make_kmas_fixture.py       extract the KMAS excerpt incl. its F2 defect
@@ -311,7 +314,7 @@ and [w6-crosslink.md](docs/results/w6-crosslink.md).
 > **3160 blended pair-epochs, 1199 pair-runs, 29 928 control rows**, over the
 > product set and the promoted set as a partial answer key.
 > `verify_pngs.py` **15 checks, 0 failed** over the complete 15 536-file PNG
-> mirror; **387 tests pass**; `verify_w4.py` 50/0, `verify_w5.py` 37/0 and
+> mirror; **392 tests pass**; `verify_w4.py` 50/0, `verify_w5.py` 37/0 and
 > `verify_w6.py` 41/0 still pass -- the probe staled nothing.
 >
 > **Arm A (spatial topology) separates; Arms B and C do not.** Against the
@@ -330,6 +333,26 @@ and [w6-crosslink.md](docs/results/w6-crosslink.md).
 > **The separations barely overlap and the matched n is the price**: 15.06
 > deg for co-envelope pairs, 58.11 deg for the control. Never quote an Arm A
 > number without it.
+>
+> **ARM B AT 6 HOURS CHANGES NOTHING, and the PNG cadence is why the
+> question could be asked.** Three samplings through the SAME estimator
+> (`probe_splitting_signals.arm_b`, imported): `fits12`, `png6`, and `png12`
+> = **png6 DECIMATED**, so cadence is compared with the product held fixed --
+> 6-h PNG against 12-h FITS would confound cadence with compositor. Gate
+> **Spearman 0.9594** pooled and **0.9195** on which aperture is brighter,
+> n = 21 820 over 10 910 epochs: **PASS** on Arm D's floors, reused. The
+> re-measurement **reproduces the published arm**: `fits12` contrast gives
+> **0.0607 on n = 1023**, section 5's number and n. Paired on **881 runs**,
+> epochs go **9 -> 19 (p ~ 1e-146)** and the shuffle z goes **0.1693 ->
+> 0.1726**, +0.07 sigma at **p = 0.092** -- in the WRONG direction for
+> asynchrony. **Both |z| tails inflate** (z < -2: 2.6% -> 10.8%; z > +2:
+> 9.9% -> 16.1%) because 6-hourly samples are more autocorrelated than
+> 12-hourly ones and an EPOCH shuffle destroys all of it: only the ASYMMETRY
+> is evidence, and it does not change. **Never quote the 6-h negative tail
+> alone.** Single-frame transients FALL, 0.0061 -> 0.0022 (p 3e-9): an event
+> filling one 12-h frame fills two or three 6-h ones, so **the 12-h transient
+> fraction was an upper bound** and the PI's expectation holds more strongly
+> at the resolving cadence.
 >
 > **The PNG path reproduces the FITS at 304, so Arm D is readable -- and Arm
 > D is a clean negative.** On the **COMPLETE mirror, 15 536 files / 8.3 GB**:
@@ -884,6 +907,7 @@ python pipelines/verify_w6.py                # 41 cross-checks on the cross-link
 python pipelines/w6_report_numbers.py        # every number in the W6 report
 python pipelines/probe_splitting_signals.py  # the splitting diagnostic, Arms A/B/C
 python pipelines/probe_splitting_channels.py # Arm D, gated on the 304 PNG
+python pipelines/probe_splitting_cadence.py  # Arm B at 6 h, gated on the same
 python pipelines/verify_pngs.py              # the PNG mirror; must be 0 bad
 bash   pipelines/run_w5.sh --detach          # the whole W5 chain, survives a disconnect
 bash   pipelines/run_w5.sh --status          # from any later shell, any day

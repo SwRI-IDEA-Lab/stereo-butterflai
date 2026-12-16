@@ -25,7 +25,7 @@ from .style import STATUS, caption, palette
 
 __all__ = ["depth_control_figure", "topology_figure", "kinematic_figure",
            "temporal_figure", "shuffle_figure", "channel_figure",
-           "gate_figure", "all_figures"]
+           "gate_figure", "cadence_figure", "all_figures"]
 
 _NOT_A_RULE = ("This is a DIAGNOSTIC. It selects nothing, and no splitting "
                "rule may be adopted from it without a prior "
@@ -386,8 +386,94 @@ def channel_figure(ch, mk, *, mode="light"):
     return fig
 
 
+# --------------------------------------------------------------------- s08
+def cadence_figure(cad, *, mode="light", min_epochs=6):
+    """s08 -- Arm B at 12 hours against Arm B at 6 hours, same product.
+
+    The question is whether doubling the cadence reveals asynchrony, so the
+    comparison that matters is png6 against png12 -- the SAME series, the
+    same compositor, the same estimator, decimated.  png6 against the FITS
+    would confound cadence with product and is not drawn as if it answered
+    anything.
+    """
+    p = palette(mode)
+    c = p["categorical"]
+    fig, axes = plt.subplots(1, 3, figsize=(13.2, 4.3))
+
+    u = cad[(cad.n_epochs_present >= min_epochs)
+            & cad.window_complete.astype(bool)]
+    order = ["fits12_contrast", "fits12_pct", "png12", "png6"]
+    label = {"fits12_contrast": "FITS 12 h\ncontrast",
+             "fits12_pct": "FITS 12 h\npercentile",
+             "png12": "PNG 12 h\npercentile",
+             "png6": "PNG 6 h\npercentile"}
+
+    ax = axes[0]
+    data = [_finite(u[u.sampling == k].shuffle_z) for k in order]
+    bp = ax.boxplot(data, whis=(5, 95), showfliers=False, widths=0.6,
+                    patch_artist=True, medianprops=dict(color=p["text_primary"]))
+    for b, col in zip(bp["boxes"], [c[2], c[2], c[0], c[1]]):
+        b.set_facecolor(col)
+        b.set_alpha(0.55)
+        b.set_edgecolor(p["text_secondary"])
+    ax.axhline(0.0, color=p["text_secondary"], lw=1.0, ls=":")
+    ax.set_xticklabels([label[k] for k in order], fontsize=7.5)
+    ax.set_ylabel("signal against its own epoch-shuffle null (sigma)")
+    ax.set_title("the asynchrony statistic does not move")
+    ax.grid(alpha=0.25, lw=0.5, axis="y")
+
+    ax = axes[1]
+    j = (u[u.sampling == "png6"].merge(u[u.sampling == "png12"],
+                                       on="run_key", suffixes=("_6", "_12")))
+    ax.scatter(j.shuffle_z_12, j.shuffle_z_6, s=12, color=c[0], alpha=0.5,
+               edgecolor="none")
+    v = np.r_[_finite(j.shuffle_z_12), _finite(j.shuffle_z_6)]
+    lo, hi = (float(np.percentile(v, 1)), float(np.percentile(v, 99))) \
+        if v.size else (-3, 3)
+    ax.plot([lo, hi], [lo, hi], color=p["text_secondary"], lw=1.0, ls=":")
+    for k in (-2.0, 2.0):
+        ax.axhline(k, color=p["text_secondary"], lw=0.6, ls="--", alpha=0.6)
+        ax.axvline(k, color=p["text_secondary"], lw=0.6, ls="--", alpha=0.6)
+    ax.set_xlim(lo, hi)
+    ax.set_ylim(lo, hi)
+    ax.set_xlabel("shuffle z at 12 h")
+    ax.set_ylabel("shuffle z at 6 h")
+    ax.set_title(f"the same {len(j)} runs, both cadences")
+    ax.grid(alpha=0.25, lw=0.5)
+
+    ax = axes[2]
+    # BOTH tails, because only the asymmetry is evidence: a null compared
+    # against a shuffle that destroys all autocorrelation inflates |z| on
+    # both sides when the sampling gets finer, and that is not asynchrony.
+    labs, neg, pos = [], [], []
+    for k in order:
+        z = _finite(u[u.sampling == k].shuffle_z)
+        labs.append(label[k])
+        neg.append(100.0 * float(np.mean(z < -2)) if z.size else np.nan)
+        pos.append(100.0 * float(np.mean(z > 2)) if z.size else np.nan)
+    x = np.arange(len(order))
+    ax.bar(x - 0.19, neg, width=0.36, color=c[3], alpha=0.85,
+           label="z < -2  (apertures APART)")
+    ax.bar(x + 0.19, pos, width=0.36, color=c[0], alpha=0.85,
+           label="z > +2  (apertures TOGETHER)")
+    ax.set_xticks(x)
+    ax.set_xticklabels(labs, fontsize=7.5)
+    ax.set_ylabel("% of runs")
+    ax.set_title("both tails grow; the sign does not change")
+    ax.legend(fontsize=7, frameon=False)
+    ax.grid(alpha=0.25, lw=0.5, axis="y")
+
+    caption(fig, "Doubling the cadence does not turn the 12-hour null into "
+                 "a signal. Finer sampling is more autocorrelated, so a null "
+                 "that destroys the ordering inflates |z| on BOTH sides -- "
+                 "which is why both tails are drawn. NOT A SPLITTING RULE.",
+            mode)
+    fig.tight_layout(rect=(0, 0, 1, 0.97))
+    return fig
+
+
 def all_figures(out_dir, *, sp=None, ct=None, summ=None, kin=None, tmp=None,
-                gate=None, verdict=None, ch=None, mk=None):
+                gate=None, verdict=None, ch=None, mk=None, cad=None):
     """Render whatever the probe has produced, light and dark."""
     from .style import save_both_modes
     made = []
@@ -412,4 +498,7 @@ def all_figures(out_dir, *, sp=None, ct=None, summ=None, kin=None, tmp=None,
     if ch is not None and len(ch) and mk:
         made += save_both_modes(lambda m: channel_figure(ch, mk, mode=m),
                                 out_dir, "s07_temperature_sequence")
+    if cad is not None and len(cad):
+        made += save_both_modes(lambda m: cadence_figure(cad, mode=m),
+                                out_dir, "s08_cadence")
     return made
