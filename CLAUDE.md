@@ -125,6 +125,8 @@ stereo_butterflai/
   catalog/schema.py          the detection table, validated ON WRITE   (W4)
   crosslink/ kmas_reference benchmark    KMAS recall; selects nothing  (W4)
   track/ crosslink/ catalog/ stats/                                (W5..W9)
+                             W5 reads `_w4_common.tracking_catalogue()` --
+                             the PI's choice, never a hard-coded filename
 pipelines/
   check_conventions.py       print every convention for eyeball check
   harvest_fits.py            W1 stage 1: mirror the archive (--detach/--status)
@@ -224,10 +226,11 @@ and [w4-detection.md](docs/results/w4-detection.md).
 >
 > **The baseline catalogue is kept, and that is enforced, not intended.**
 > `preregistered.promotion.keep_baseline_catalogue` is validated true; the
-> three detection products sit on three distinct resume keys (detect
-> `edf5874a`, upgrade `f277d62c`, promoted `e83b7071`). The baseline is the
-> evidence behind the gate transfer above -- overwriting it would make the
-> promotion unauditable.
+> detection products sit on distinct resume keys -- detect `edf5874a`,
+> upgrade `f277d62c`, promoted `e83b7071`, and W5's tracks `49b39c35`
+> (`TRACK_SECTIONS`, so re-deciding what W5 tracks restamps tracks and
+> nothing else). The baseline is the evidence behind the gate transfer above
+> -- overwriting it would make the promotion unauditable.
 >
 > **Two caveats travel with the verdict, always.** (1) **sigma = frac_m *
 > sqrt(N / n_bins) exactly**, and the promoted primary holds **0.410** of the
@@ -250,12 +253,36 @@ and [w4-detection.md](docs/results/w4-detection.md).
 > 8, decision D4). The near-side statistic now *disfavours* the promoted
 > detector, which is exactly when that rule earns its keep.
 >
-> **What is open: which catalogue W5 tracks.** Headline A (far-side identity)
-> is bought in completeness; Headline B (active longitudes) is bought in the
-> systematic, and the two detectors are better at opposite ones. The two
-> headlines may want different catalogues; a middle cell (k = 2.5 / 4, gate
-> 0.22, recall 0.7273) exists and is already scored. See the W4 report section
-> 11. **Do not start W5 against Headline A without that decision.**
+> ### PI DECISION 2026-12-16: W5 TRACKS THE BASELINE CATALOGUE.
+>
+> `output/catalog/detections_w4_parity.parquet`, **1.9x / 15 deg2, parity
+> epsilon**, taken on completeness: Headline A asks whether a region SURVIVES
+> a passage, so it is bought in recall, and 0.5292 against 0.9265 is the
+> whole argument. Recorded in `preregistered.tracking` -- the only place it
+> is written down, and what W5 reads via `_w4_common.tracking_catalogue()`.
+> **Never hard-code a catalogue filename in W5.**
+>
+> **It does NOT revoke the promotion, and the code will not let it.**
+> `promoted` still reads true, `promotion.primary.detector` still reads
+> `adaptive`, stage 5's manifest still records PROMOTE, and
+> `tracking.revokes_promotion` is validated false. A gate decided one, the PI
+> decided the other, and they answer different questions. If you ever find
+> yourself "resolving" the apparent contradiction, stop: that would delete a
+> pre-registered verdict with a completeness measurement. `verify_w4.py`
+> check 19 and three tests fail if either record is edited into agreement
+> with the other.
+>
+> **Nor is it decision D4 being broken.** D4 forbids a near-side statistic
+> from re-picking an OPERATING POINT after the fact. Here no cell moved; the
+> choice moves TOWARD the larger measured systematic (baseline frac_m 0.66%
+> against 0.38%, gate 5 cells against 6), so it makes Headline B harder and
+> cannot manufacture a detection; and the W3b gate was measured on this
+> catalogue verbatim.
+>
+> **Still open, and recorded as open**: which catalogue W9's longitude
+> statistic runs on (the promoted one is the better instrument for it); the
+> middle cell k = 2.5 / 4 (gate 0.22, recall 0.7273) that neither primary
+> occupies; and whether the missing 47% are small regions or faint ones.
 >
 > **The re-read the plan required found the upgrade attributed to the wrong
 > paper (D24).** `mu + k*sigma` with k = 3 for 304 A is **Jha et al.,
@@ -442,7 +469,7 @@ python pipelines/verify_w1.py                # 44 independent cross-checks
 python pipelines/verify_w3.py                # epsilon and the gate, cross-checked
 python pipelines/verify_w3b.py               # the brightness-dependent eps, cross-checked
 python pipelines/w3_report_numbers.py        # every number in both W3 reports
-python pipelines/verify_w4.py                # 44 cross-checks incl. the W3b gate transfer
+python pipelines/verify_w4.py                # 50 cross-checks incl. the W3b gate transfer
 bash   pipelines/run_w4.sh --promote --detach   # rebuild the promoted catalogue
 python pipelines/w4_report_numbers.py        # every number in the W4 report
 pytest -q

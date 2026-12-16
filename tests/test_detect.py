@@ -685,3 +685,82 @@ def test_the_promotion_rule_cannot_be_decided_on_the_clipped_diagnostic():
     # the verdict is computed from g_u/r_u, never from the clipped frames
     v = src[src.index("promote = bool("):]
     assert v.startswith("promote = bool(n_pass >= 5 and rec_ok)")
+
+
+# --------------------------------------------- what W5 tracks is a decision
+def test_the_tracking_choice_cannot_revoke_the_promotion():
+    """The PI chose the baseline for W5 AFTER a gate promoted the adaptive
+    detector.  Both must hold at once.
+
+    The failure this guards is subtle and would look like tidying up: someone
+    notices that config says the adaptive detector is primary while W5 tracks
+    the baseline, concludes one of them is stale, and "fixes" it.  That would
+    delete a pre-registered gate verdict with a completeness measurement --
+    decision D4 wearing a different hat.
+    """
+    cfg = load_config()
+    trk = cfg.preregistered.tracking
+    promo = cfg.preregistered.promotion
+    assert trk["detector"] == "baseline"
+    assert trk["revokes_promotion"] is False
+    # and the promotion is untouched by it
+    assert promo["promoted"] is True
+    assert promo["primary"]["detector"] == "adaptive"
+
+
+def _config_with_tracking(tmp_path, **overrides):
+    """Load the real config with preregistered.tracking edited.
+
+    Round-tripped through YAML and ``load_config`` rather than mutated in
+    memory, so the test exercises the validator exactly as a config edit
+    would reach it.
+    """
+    import yaml                                              # noqa: PLC0415
+    from stereo_butterflai.config import CONFIG_PATH, load_config  # noqa: PLC0415, E501
+    raw = yaml.safe_load(CONFIG_PATH.read_text())
+    raw["preregistered"]["tracking"].update(overrides)
+    out = tmp_path / "project.yaml"
+    out.write_text(yaml.safe_dump(raw))
+    return load_config(out, reload=True)
+
+
+def test_a_tracking_block_that_claims_to_revoke_is_rejected(tmp_path):
+    """The validator refuses it, rather than the convention living in prose."""
+    with pytest.raises(ValueError, match="revokes_promotion"):
+        _config_with_tracking(tmp_path, revokes_promotion=True)
+
+
+def test_tracking_may_only_name_a_licensed_cell(tmp_path):
+    """1.6x / 4 deg2 is in the catalogue with licensed = False because W3b
+    excluded it.  W5 must not be able to track it."""
+    with pytest.raises(ValueError, match="licensed_cells"):
+        _config_with_tracking(tmp_path, rung=1.6, min_area_deg2=4)
+
+
+def test_the_tracking_key_stales_tracks_and_nothing_else():
+    """A fifth resume key, for the same reason there were four.
+
+    Re-deciding what W5 tracks must not restamp the promoted catalogue or the
+    gate verdict: both were settled by their own pre-registered rules before
+    this choice existed.
+    """
+    import sys
+    sys.path.insert(0, str(ROOT / "pipelines"))
+    from _w4_common import (work_hash_promoted, work_hash_track,  # noqa: PLC0415
+                            work_hash_upgrade, work_hash_w4)
+    keys = {work_hash_w4(), work_hash_upgrade(), work_hash_promoted(),
+            work_hash_track()}
+    assert len(keys) == 4
+
+
+def test_tracking_names_a_catalogue_that_exists_or_says_so():
+    """W5 imports one function and never guesses a filename."""
+    import sys
+    sys.path.insert(0, str(ROOT / "pipelines"))
+    from _w4_common import tracking_catalogue, tracking_choice  # noqa: PLC0415
+    t = tracking_choice()
+    name = tracking_catalogue().name
+    # the baseline's filename is the unprefixed one -- unchanged since W4
+    # stage 3, which is what keeps it addressable
+    assert name == "detections_w4_parity.parquet"
+    assert t["detector"] == "baseline" and t["reason"] == "completeness"

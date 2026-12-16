@@ -507,6 +507,55 @@ preregistered:
     # table with licensed = False.
     keep_baseline_catalogue: true
 
+  # ------------------------------------------------- W5 TRACKING CATALOGUE
+  # WHICH CATALOGUE W5 TRACKS.  A PI decision, taken 2026-12-16, recorded as
+  # its own constant because it is NOT the promotion and must never be read
+  # as revoking it.
+  #
+  # The promotion above still stands exactly as the gate decided it: the
+  # adaptive detector passed 6 of 6 against the baseline's 5 of 6, and
+  # `promoted: true` is a verdict about an observer-locked systematic.  This
+  # block answers a DIFFERENT question -- which of the two catalogues W5
+  # builds tracks from -- and the two questions have different right answers
+  # because the detectors are better at opposite things.
+  #
+  # THE DECISION: the BASELINE, 1.9x / 15 deg2, parity epsilon.
+  #
+  # The reason is completeness.  Headline A asks whether an active region
+  # SURVIVES a far-side passage, so it is bought and sold in recall: the
+  # promoted detector recovers 0.5292 of near-side KMAS groups against the
+  # baseline's 0.9265, and a tracker that misses 47% of regions that
+  # definitely carried sunspots will drop tracks for reasons that are not the
+  # physics under study.
+  #
+  # WHY THIS IS NOT DECISION D4 / HARD RULE 8 BEING BROKEN.  That rule forbids
+  # a near-side statistic from re-picking the OPERATING POINT after the fact,
+  # because recall against longitude is confounded by the near side rotating
+  # at exactly the Carrington rate -- hazard H1's period.  Three things keep
+  # this clear of it, and all three are checkable:
+  #
+  #   1. No cell moved.  Both primaries are where their own pre-registered
+  #      rules put them; this names one of two existing catalogues.
+  #   2. It moves TOWARD the larger measured systematic, not away from it.
+  #      The baseline's observer-locked share is 0.66% against the adaptive's
+  #      0.38%, and it passes the gate in 5 cells against 6.  A choice that
+  #      makes Headline B HARDER cannot manufacture a Headline B detection.
+  #   3. The W3b gate was measured on this catalogue verbatim (W4 report S7,
+  #      360 comparisons, worst |area diff| 0.0e+00), so tracking it needs no
+  #      new gate argument at all.
+  #
+  # SCOPE.  This names W5's tracking catalogue.  It does NOT decide which
+  # catalogue W9's longitude statistic runs on; the adaptive catalogue remains
+  # available and better suited to it, and that choice is still open.
+  tracking:
+    decided:        2026-12-16
+    detector:       baseline
+    rung:           1.9
+    min_area_deg2:  15
+    eps_split:      parity
+    reason:         completeness
+    revokes_promotion: false
+
 # ----------------------------------------------------------------------- W4
 # Detection.  Everything a W4 stage READS but that is not a pre-registered
 # claim lives here; the claims live under preregistered.detection below.

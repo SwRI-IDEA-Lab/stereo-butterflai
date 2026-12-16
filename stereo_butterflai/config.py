@@ -22,7 +22,7 @@ __all__ = ["Config", "load_config", "config_hash", "section_hash", "repo_root",
            "CONFIG_PATH", "INGEST_SECTIONS", "GEOMETRY_SECTIONS",
            "PHOTOMETRY_SECTIONS", "PHOTOMETRY_Q_SECTIONS",
            "DETECT_SECTIONS", "UPGRADE_SECTIONS",
-           "PROMOTION_SECTIONS"]
+           "PROMOTION_SECTIONS", "TRACK_SECTIONS"]
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CONFIG_PATH = REPO_ROOT / "config" / "project.yaml"
@@ -78,6 +78,10 @@ class Preregistered:
     #: it selects nothing), and the upgrade's own ladder and promotion rule.
     detection: dict
     promotion: dict | None = None
+    #: WHICH catalogue W5 tracks.  Separate from ``promotion`` on purpose:
+    #: the promotion is a verdict about a systematic, this is a choice about
+    #: completeness, and conflating them would let one rewrite the other.
+    tracking: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -221,6 +225,17 @@ PROMOTION_SECTIONS = DETECT_SECTIONS + (
     "preregistered.promotion",
 )
 
+#: Config sections W5's TRACKS depend on.
+#:
+#: ``preregistered.tracking`` names which catalogue W5 builds tracks from, so
+#: changing that choice must restamp the tracks -- and nothing else.  Neither
+#: ``promotion`` nor ``upgrade`` is here: re-deciding what W5 tracks cannot be
+#: allowed to stale the promoted catalogue or the gate verdict, which were
+#: settled by rules of their own before this choice existed.
+TRACK_SECTIONS = DETECT_SECTIONS + (
+    "preregistered.tracking",
+)
+
 
 def section_hash(raw: dict[str, Any], sections: Sequence[str]) -> str:
     """SHA-256 over NAMED SECTIONS of the config, same construction as above.
@@ -316,6 +331,7 @@ def load_config(path: str | Path | None = None, *, reload: bool = False) -> Conf
             winner_rule=str(pre["winner_rule"]),
             second_attempt=dict(pre.get("second_attempt", {})),
             promotion=(dict(pre["promotion"]) if pre.get("promotion") else None),
+            tracking=(dict(pre["tracking"]) if pre.get("tracking") else None),
             detection=dict(pre.get("detection", {})),
         ),
         raw=raw,
@@ -586,6 +602,43 @@ def _validate(cfg: Config) -> None:
                 "true: the baseline catalogue is the evidence the W3b gate "
                 "was measured on, and deleting it would make the promotion "
                 "unauditable")
+
+    trk = getattr(p, "tracking", None)
+    if trk:
+        # The tracking choice must name a cell that EXISTS and is licensed for
+        # the detector it names -- otherwise W5 would track a catalogue nobody
+        # has gated, or one the W3b restriction excluded.
+        if trk["detector"] not in ("baseline", "adaptive"):
+            raise ValueError(
+                f"preregistered.tracking.detector {trk['detector']!r} is "
+                "neither 'baseline' nor 'adaptive'")
+        cell = (float(trk["rung"]), float(trk["min_area_deg2"]))
+        if trk["detector"] == "baseline":
+            lic_t = {(float(r), float(a))
+                     for r, a in p.detection["licensed_cells"]}
+            where = "preregistered.detection.licensed_cells"
+        else:
+            lic_t = {(float(r), float(a))
+                     for r, a in (promo or {}).get("licensed_cells", [])}
+            where = "preregistered.promotion.licensed_cells"
+        if cell not in lic_t:
+            raise ValueError(
+                f"preregistered.tracking names {cell}, which is not in "
+                f"{where}.  W5 may only track a cell its own detector's "
+                "pre-registered rule licensed; the W3b restriction and the "
+                "promotion both live in those lists.")
+        # Choosing what to track is NOT re-deciding the promotion.  If this
+        # block could flip `promoted`, a completeness measurement would be
+        # rewriting a gate verdict -- the exact move decision D4 forbids.
+        if trk.get("revokes_promotion", False):
+            raise ValueError(
+                "preregistered.tracking.revokes_promotion must be false.  The "
+                "promotion was decided by a pre-registered gate rule; a "
+                "choice of tracking catalogue, made on completeness, may not "
+                "overturn it.  To revoke a promotion, re-register the gate.")
+        if promo and not promo.get("keep_baseline_catalogue", False):
+            raise ValueError(
+                "tracking a catalogue requires keep_baseline_catalogue")
 
     # ------------------------------------------------ W3 pre-registration
     if p.eps_unit_at_mu != 1.0:

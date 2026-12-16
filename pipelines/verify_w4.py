@@ -66,7 +66,8 @@ from _w4_common import (all_cells, catalog_dir, condq_cube_path,          # noqa
                         detect_dir, excluded_cells, kmas_csv_path,
                         licensed_cells, primary_cell,
                         promoted_primary_cell, quantile_model_path_w4,
-                        work_hash_w4)
+                        tracking_catalogue, work_hash_promoted,
+                        work_hash_track, work_hash_upgrade, work_hash_w4)
 
 OK: list = []
 BAD: list = []
@@ -789,6 +790,54 @@ def main() -> int:
               and list(man["params"]["primary_cell"])
               == [float(pa["rung"]), float(pa["min_area_deg2"])],
               "may_select=False, primary cell from config")
+
+    # ------------------------------------------------------------------
+    say("\n19. W5's tracking catalogue is a decision, and it did not rewrite one")
+    # ------------------------------------------------------------------
+    # The PI chose the BASELINE for W5 on completeness, after a gate had
+    # promoted the adaptive detector on a systematic.  Both must stay true at
+    # once, and the failure mode is that the later choice quietly edits the
+    # earlier verdict -- a completeness measurement overturning a gate result,
+    # which is decision D4 wearing a different hat.
+    trk = cfg.preregistered.tracking
+    promo_c = cfg.preregistered.promotion
+    if not trk:
+        check("W5 has a licensed catalogue to track", False, "unset")
+    else:
+        cat = tracking_catalogue()
+        say(f"   W5 tracks {trk['detector']} "
+            f"{trk['rung']} / {trk['min_area_deg2']} deg2 "
+            f"({trk['eps_split']}), reason: {trk['reason']}")
+        say(f"   file {cat.name}, exists={cat.exists()}")
+        check("the tracking catalogue exists on disk", cat.exists(), cat.name)
+        check("it names a cell its own detector licensed",
+              (float(trk["rung"]), float(trk["min_area_deg2"]))
+              in {(float(r), float(a)) for r, a
+                  in (cfg.preregistered.detection["licensed_cells"]
+                      if trk["detector"] == "baseline"
+                      else promo_c["licensed_cells"])},
+              "the W3b restriction and the promotion both live in those lists")
+        # THE one that matters: the promotion record is untouched.
+        check("the promotion verdict is intact",
+              promo_c["promoted"] is True
+              and promo_c["primary"]["detector"] == "adaptive",
+              "promoted=True, adaptive is still the promoted detector")
+        check("the tracking choice does not claim to revoke it",
+              trk.get("revokes_promotion", False) is False,
+              "a completeness choice may not overturn a gate verdict")
+        man = json.loads((detect_dir() / "upgrade.manifest.json").read_text())
+        check("and stage 5's recorded verdict still reads PROMOTE",
+              man["params"]["promoted"] is True
+              and man["params"]["gate_cells_passed"] == 6,
+              man["params"]["verdict"])
+        # The fifth key: re-deciding what W5 tracks must not stale anything
+        # that was settled before the choice existed.
+        keys = {"detect": work_hash_w4(), "upgrade": work_hash_upgrade(),
+                "promoted": work_hash_promoted(), "track": work_hash_track()}
+        say("   " + "  ".join(f"{k} {v[:8]}" for k, v in keys.items()))
+        check("the tracking key is distinct from all three detection keys",
+              len(set(keys.values())) == 4,
+              "re-deciding what to track restamps tracks and nothing else")
 
     say(f"\n{len(OK)} checks passed, {len(BAD)} failed")
     for b in BAD:

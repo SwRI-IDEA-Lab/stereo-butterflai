@@ -71,9 +71,11 @@
 > **This does not revise the verdict**, and it must not: the promotion rule was
 > pre-registered on the gate and recovery, KMAS selects nothing (hard rule 8,
 > decision D4), and the promoted primary was fixed before this number existed.
-> **It is a PI decision, stated as one in §11**: the gate margin and the
-> completeness point in opposite directions, and which catalogue W5 tracks is
-> a judgement about that trade, not about either number alone.
+> What it licensed was an explicit decision, and the PI has taken it:
+> **W5 tracks the baseline catalogue** (2026-12-16, on completeness, §11).
+> The promotion stands unaltered beside it — a gate decided one, the PI
+> decided the other, and `verify_w4.py` check 19 fails if either record is
+> edited into agreement with the other.
 
 ## Summary
 
@@ -99,9 +101,10 @@
 | **What does the promotion cost in completeness?** | **A lot, and it is measured.** Promoted primary recall **0.5292** against the baseline's **0.9265** on the same **7235** group-days; every adaptive cell is below every baseline cell (**0.7273** at its loosest against **0.8915** at the baseline's strictest) (§9) |
 | Is the promoted completeness curve usable? | **Yes — flat, just lower**: **0.4419**–**0.5512** across five μ bins, the same shape as the baseline's (§9, `h09`) |
 | Did the stricter detector unblend the regions? | **Yes, substantially.** **0.1533** of recovered groups share their EUV object against the baseline's **0.4674** — the fragmentation question answered as a side effect (§9) |
+| **Which catalogue does W5 track?** | **The baseline**, 1.9× / 15 deg², parity ε — PI decision of 2026-12-16, taken on completeness (**0.9265** against **0.5292**). It does **not** revoke the promotion, which still reads `promoted: true` / `adaptive`; `revokes_promotion` is validated false (§11) |
 | Does promoting destroy the baseline? | **No, and config forbids it.** `keep_baseline_catalogue` is validated true; both catalogues sit side by side, on different resume keys (§9) |
 | Does a width-based threshold import a drift? | **Yes, and it is measured.** σ_field rises **+24.7%** over **3.54** yr while the quiet Sun falls **−17.2%** — opposite directions. The threshold is also activity-dependent (**+3.2%** quiet third → active third) where the baseline's is **+0.1%** (§9) |
-| Was anything verified against things W4 did not write? | **44 checks, 0 failed**, plus 262 tests (§7) |
+| Was anything verified against things W4 did not write? | **50 checks, 0 failed**, plus 267 tests (§7) |
 | Did anything run attached? | **No.** Every stage detaches and resumes per frame from fsync'd state: **4429 s** detection, **1360 s** benchmark, **7304 s** the gate, **1461 s** the promoted detection, **446 s** the promoted benchmark, **0 failed** in all five (§8) |
 
 ---
@@ -122,7 +125,7 @@ pipelines/
   build_catalogue.py        W4 stage 3: re-hash, assemble, validate, manifest
   benchmark_kmas.py         W4 stage 4: near-side recall (recall only)
   run_w4.sh                 the whole chain, --detach / --status
-  verify_w4.py              44 cross-checks against things W4 did not write
+  verify_w4.py              50 cross-checks against things W4 did not write
   w4_report_numbers.py      every number in this report
 tests/  test_detect.py  test_catalogue.py  test_crosslink.py
 ```
@@ -428,7 +431,7 @@ test fails if any catalogue-writing module even names the KMAS config key.
 Low recall would have been a measured property for W9 to carry, not grounds to
 re-pick a cell on a near-side statistic.
 
-## 7. Verification — **44 checks, 0 failed**
+## 7. Verification — **50 checks, 0 failed**
 
 `verify_w4.py` checks against things W4 did not write.
 
@@ -470,10 +473,10 @@ could have changed it** — a statistic that decides nothing must be shown to
 decide nothing. Check 17 is the D24 guard: it fails if the superseded paper is
 named as the source anywhere in the module or this report.
 
-**Tests**: 262 passed, 0 failed. (Unbolded: it comes from the test
+**Tests**: 267 passed, 0 failed. (Unbolded: it comes from the test
 runner, not from a product.)
 
-Two of the 44 are about this report rather than the catalogue. Check 13
+Two of the 50 are about this report rather than the catalogue. Check 13
 fails if any bolded number here is not printed by a committed script. (Unbolded, and
 necessarily so: bolding the count of bolded numbers makes the check its own
 subject.) Check 14 fails if a report links a figure
@@ -774,16 +777,21 @@ All five now have tests or a recorded guard.
 
 ## 11. What this licenses, and what it does not
 
-**The product of record is now the promoted catalogue at k = 3.0 / 15 deg²,
-adaptive detector, parity ε** — `detections_w4_adaptive_parity.parquet` —
-because the upgrade passed the pre-registered gate in 6 of 6 cells against the
-baseline's 5 of 6, with recovery 6 of 6, and the promotion rule was committed
-before the run.
+**The promoted catalogue at k = 3.0 / 15 deg², adaptive detector, parity ε**
+— `detections_w4_adaptive_parity.parquet` — **is the detector the gate
+promoted**, because the upgrade passed the pre-registered criterion in 6 of 6
+cells against the baseline's 5 of 6, with recovery 6 of 6, and the promotion
+rule was committed before the run.
 
-**The baseline catalogue at 1.9× / 15 deg² remains the evidence**, kept on
-disk and on its own resume key. It is what §7's gate transfer was measured
-against, and it is what the W3b verdict applies to *verbatim*. Deleting it
-would make this promotion unauditable.
+**The baseline catalogue at 1.9× / 15 deg² is what W5 tracks**, by PI decision
+of 2026-12-16 taken on completeness — see the decision below. It is also what
+§7's gate transfer was measured against and what the W3b verdict applies to
+*verbatim*, kept on disk and on its own resume key. Deleting it would make the
+promotion unauditable.
+
+**Both statements are true at once**, and the project keeps them that way
+deliberately: a gate decided one, the PI decided the other, and neither may
+be read as overruling the other.
 
 Headline B proceeds restricted, exactly as the PI's call set out: on the
 baseline ladder, 1.9× and 2.2× at both floors and 1.6× / 15 deg², with
@@ -812,12 +820,12 @@ not an identity.
 3. **It does not license quoting the clipped statistic**, which passes 5 of 6
    and is a different rule from the pre-registered one (§9).
 
-### The decision W4 hands to the PI
+### The decision W4 handed to the PI, and the PI's answer
 
 The promotion is settled: the pre-registered rule was met and the adaptive
-detector is primary. What is **not** settled, and is not W4's to settle, is
-which catalogue **W5 tracks** — because the two properties that matter point
-in opposite directions.
+detector is primary. The separate question — which catalogue **W5 tracks** —
+was handed to the PI because the two properties that matter point in opposite
+directions.
 
 | | baseline, 1.9× / 15 deg² | promoted, k = 3.0 / 15 deg² |
 |---|---|---|
@@ -834,26 +842,56 @@ tracks across a far-side transit for reasons that have nothing to do with the
 physics being measured. **Headline B (active longitudes) is a question about a
 systematic**, and there the promoted detector is the better instrument.
 
-Three things are worth weighing, and none of them is W4's call:
+> ### PI decision, 2026-12-16: **W5 tracks the baseline catalogue.**
+>
+> `detections_w4_parity.parquet`, **1.9× / 15 deg²**, parity ε — the
+> completeness argument above, taken on Headline A's terms. Recorded in
+> `preregistered.tracking`, which is where W5 reads it and the only place it
+> is written down.
 
-1. **The two headlines may want different catalogues.** Both exist, both are
-   provenance-complete, both have their own completeness curve, and nothing
-   prevents W5 from tracking one and W9 from testing on the other — provided
-   each reports which, and provided neither borrows the other's numbers.
-2. **A looser adaptive cell is available and already scored.** k = 2.5 / 4
-   deg² passes the gate at **0.22** and recovers **0.7273** — a middle point
-   that neither primary occupies. Moving the promoted primary there would be a
-   change to a pre-registered constant, so it needs a decision and a
-   re-registration, not an edit.
-3. **The completeness gap may be partly plage, not loss.** A KMAS group is a
-   region that was definitely there, so a miss is a miss; but these are
-   *near-side* groups seen in 304 Å, and the adaptive threshold is tuned to
-   the field's own width, which the quiet Sun dominates. Whether the missing
-   **47%** are small regions or faint ones is measurable from the two
-   catalogues and is not measured here.
+**This does not revoke the promotion, and the code will not let it.**
+`preregistered.tracking` is a separate block from `preregistered.promotion`;
+`revokes_promotion` is validated **false**, `promoted` still reads **true**,
+`promotion.primary.detector` still reads `adaptive`, and stage 5's manifest
+still records **PROMOTE**. The two coexist because they answer different
+questions: a gate rule decided the promotion on an observer-locked
+systematic, and the PI decided tracking on completeness. A later tidy-up that
+"resolved" the apparent contradiction would delete a pre-registered verdict
+with a completeness measurement — so `verify_w4.py` check 19 and three tests
+fail if either record is edited into agreement with the other.
 
-**W5 should not start until this is answered**, in the same sense that W4 was
-not to start against Headline B without the W3b call.
+**Nor is it decision D4 being broken**, and the distinction is worth stating
+precisely because this is the case where it would be easiest to blur. D4
+forbids a near-side statistic from re-picking an **operating point** after
+the fact — recall against longitude is confounded by the near side rotating
+at exactly the Carrington rate, hazard H1's period. Three things keep this
+choice clear of that, and all three are checked rather than asserted:
+
+1. **No cell moved.** Both primaries sit exactly where their own
+   pre-registered rules put them. This names one of two catalogues that
+   already exist, each gated on its own terms.
+2. **It moves toward the larger measured systematic, not away from it.** The
+   baseline's observer-locked share is **0.66%** against the promoted
+   detector's **0.38%**, and it passes the gate in **5** cells against **6**.
+   A choice that makes Headline B *harder* cannot manufacture a Headline B
+   detection; the conflict-of-interest runs the safe way.
+3. **The W3b gate was measured on this catalogue verbatim** (§7: 360
+   comparisons, worst |area diff| **0.0e+00**), so tracking it requires no new
+   gate argument at all.
+
+**Scope.** This names W5's tracking catalogue. It does **not** decide which
+catalogue W9's longitude statistic runs on — the promoted catalogue remains
+available, is the better instrument for that question, and that choice stays
+open. Two further things stay open and are recorded rather than resolved:
+
+- **A middle cell exists and is already scored.** k = 2.5 / 4 deg² passes the
+  gate at **0.22** and recovers **0.7273**, a point neither primary occupies.
+  Moving a primary there would be a change to a pre-registered constant —
+  a decision and a re-registration, not an edit.
+- **The completeness gap is not yet split into small regions and faint ones.**
+  A KMAS group is a region that was definitely there, so a miss is a miss; but
+  whether the missing **47%** are small or faint is measurable from the two
+  catalogues on disk and is not measured here.
 
 ### Not done in W4, deliberately
 
@@ -890,8 +928,8 @@ not to start against Headline B without the W3b call.
 ```bash
 conda activate stereo-bfly
 python pipelines/w4_report_numbers.py      # every number in this report
-python pipelines/verify_w4.py              # 44 cross-checks
-pytest -q                                  # 262 tests
+python pipelines/verify_w4.py              # 50 cross-checks
+pytest -q                                  # 267 tests
 bash   pipelines/run_w4.sh --status        # the chain, from any later shell
 bash   pipelines/run_w4.sh --promote       # re-run the promoted catalogue
 ```

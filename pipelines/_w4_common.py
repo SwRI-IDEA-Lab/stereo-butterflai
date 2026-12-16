@@ -21,8 +21,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from stereo_butterflai.config import (DETECT_SECTIONS, PROMOTION_SECTIONS,
-                                      UPGRADE_SECTIONS, load_config,
-                                      section_hash)
+                                      TRACK_SECTIONS, UPGRADE_SECTIONS,
+                                      load_config, section_hash)
 
 __all__ = [
     "PREFIX", "work_hash_w4", "work_hash_upgrade", "work_hash_promoted",
@@ -31,6 +31,7 @@ __all__ = [
     "licensed_cells", "excluded_cells", "all_cells", "primary_cell",
     "is_licensed", "kmas_csv_path", "promoted_cells", "promoted_primary_cell",
     "is_licensed_promoted", "work_hash_for", "licensed_for", "excluded_for",
+    "tracking_choice", "tracking_catalogue", "work_hash_track",
 ]
 
 #: Log/state file prefix, so W4's runner files sit beside W1's, W2's and W3's
@@ -219,6 +220,49 @@ def licensed_for(detector: str) -> list[tuple[float, float]]:
     return (licensed_cells() if detector == "baseline"
             else [(float(r), float(a))
                   for r, a in _promo()["licensed_cells"]])
+
+
+# -------------------------------------------------- what W5 actually tracks
+def tracking_choice() -> dict:
+    """The PI's 2026-12-16 decision: WHICH catalogue W5 builds tracks from.
+
+    Deliberately NOT ``promoted_primary_cell()``.  The promotion is a verdict
+    about an observer-locked systematic, decided by a pre-registered gate; this
+    is a choice about completeness, decided by the PI after that gate ran.  The
+    two have different right answers because the detectors are better at
+    opposite things, and reading one for the other would let a completeness
+    measurement silently overturn a gate result.
+
+    W5 imports THIS and nothing else.
+    """
+    cfg = load_config()
+    trk = cfg.preregistered.tracking
+    if not trk:
+        raise RuntimeError(
+            "preregistered.tracking is unset: W5 has no licensed catalogue to "
+            "track.  This is a PI decision, not a default.")
+    return {"detector": str(trk["detector"]),
+            "rung": float(trk["rung"]),
+            "min_area_deg2": float(trk["min_area_deg2"]),
+            "eps_split": str(trk["eps_split"]),
+            "reason": str(trk["reason"])}
+
+
+def tracking_catalogue() -> Path:
+    """The catalogue file W5 reads, named from the decision and never guessed."""
+    t = tracking_choice()
+    tag = "" if t["detector"] == "baseline" else f"{t['detector']}_"
+    return catalog_dir() / f"detections_w4_{tag}{t['eps_split']}.parquet"
+
+
+def work_hash_track() -> str:
+    """The ONE hash W5's tracks key on.
+
+    A FIFTH key.  Re-deciding what W5 tracks must restamp the tracks and
+    nothing else -- not the promoted catalogue, and not the gate verdict that
+    licensed it, both of which were settled before this choice existed.
+    """
+    return section_hash(load_config().raw, TRACK_SECTIONS)
 
 
 def excluded_for(detector: str) -> list[tuple[float, float]]:

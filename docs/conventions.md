@@ -555,6 +555,37 @@ complete, and the operating point did not move. What a measurement like that
 licenses is an explicit, recorded decision for the PI — not a quiet
 re-selection.
 
+### A choice of catalogue is not a revocation of a verdict
+
+When two products have each been licensed by a rule of their own, choosing
+between them is a **third** decision and is recorded as its own constant. It
+never edits either rule's record.
+
+W4 is the worked example. A pre-registered gate promoted the adaptive
+detector on an observer-locked systematic (6 of 6 cells against 5 of 6). The
+PI then chose the **baseline** for W5's tracks, on completeness (0.9265
+against 0.5292). Both records stand: `preregistered.promotion` still reads
+`promoted: true` with `primary.detector: adaptive`, and
+`preregistered.tracking` separately names what W5 tracks, with
+`revokes_promotion` **validated false**.
+
+The failure this guards against looks like tidying up — someone notices the
+two blocks disagree, concludes one is stale, and reconciles them. That would
+delete a pre-registered verdict using a measurement taken afterwards, which
+is decision D4 wearing a different hat. The guard is a validator, a verifier
+check and three tests, not a paragraph.
+
+**Each such choice carries its own resume key**, so re-deciding it restamps
+only what depends on it. W4 ends with five: `work_hash_w4` (baseline
+detection), `work_hash_upgrade` (the gate), `work_hash_promoted` (the
+promoted catalogue), `work_hash_track` (W5's tracks), and the photometry
+keys upstream.
+
+**And the direction of the choice is stated.** A selection that moves toward
+the *larger* measured systematic cannot manufacture the detection the project
+is testing for; one that moves away from it must be argued much harder. W4's
+did the former, and the report says so where the choice is recorded.
+
 ### Containment means containment
 
 A group is recovered if it falls **inside** an object's footprint, tested

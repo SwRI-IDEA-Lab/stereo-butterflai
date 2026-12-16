@@ -304,7 +304,16 @@ Helioviewer JPEGs with an AR branch.
 constant/mean/reflection padding and chose constant, never circular, with a receptive field
 spanning ~50° of longitude. Circular padding here is a small, genuine contribution.
 
-**W5 — tracking and identity.** [W4] 12 h cadence; in the Carrington frame a region drifts only by
+**W5 — tracking and identity.** [W4]
+**Input fixed by PI decision, 2026-12-16: the BASELINE catalogue**,
+`detections_w4_parity.parquet`, 1.9× / 15 deg², parity ε, read via
+`_w4_common.tracking_catalogue()` and never by hard-coded filename. The reason
+is completeness — Headline A asks whether a region *survives* a passage, and
+near-side recall is 0.9265 for the baseline against 0.5292 for the detector
+W4's gate promoted. This does **not** revoke that promotion (W4 report §11);
+the two answer different questions and both records stand. Which catalogue
+W9's longitude statistic runs on is **not** decided by this and stays open.
+12 h cadence; in the Carrington frame a region drifts only by
 differential rotation, ~0.2–0.5°/day at the equator — far under a pixel per frame. Measured at 6 h
 on the PNGs: **best-overlap IoU median 0.776, and 93.2% of objects overlap something in the next
 frame.** Association is easy; **lineage is the work.** Store a directed graph (nodes = detections,

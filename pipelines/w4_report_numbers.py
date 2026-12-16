@@ -33,8 +33,9 @@ from _w3_common import (cube_path, photometry_dir, science_frames,
                         work_hash_q)                           # noqa: E402
 from _w4_common import (all_cells, catalog_dir, detect_dir, is_licensed,      # noqa: E402
                         kmas_csv_path, object_shard_dir, primary_cell,
-                        promoted_primary_cell, work_hash_promoted,
-                        work_hash_upgrade, work_hash_w4)
+                        promoted_primary_cell, tracking_catalogue,
+                        work_hash_promoted, work_hash_upgrade,
+                        work_hash_w4)
 
 ROOT = Path(__file__).resolve().parent.parent
 LOGS = ROOT / "output" / "logs"
@@ -552,7 +553,66 @@ def main() -> int:
             print("\n  KMAS recall for the promoted detector: not run yet")
 
     # ---------------------------------------------------------------- 9
-    head(9, "provenance")
+    head(9, "the PI decision: which catalogue W5 tracks")
+    trk = cfg.preregistered.tracking
+    promo = cfg.preregistered.promotion
+    if not trk:
+        print("  unset -- W5 has no licensed catalogue to track")
+    else:
+        print(f"  decided {trk['decided']}: W5 tracks the "
+              f"{trk['detector'].upper()} catalogue, "
+              f"{trk['rung']}x / {trk['min_area_deg2']} deg2, "
+              f"{trk['eps_split']} epsilon")
+        print(f"  file {tracking_catalogue().name}")
+        print(f"  reason: {trk['reason']}")
+        print(f"  revokes_promotion: {trk['revokes_promotion']} -- the "
+              f"promotion still reads promoted={promo['promoted']}, "
+              f"detector={promo['primary']['detector']}")
+        print()
+        print("  the two properties that decided it, side by side:")
+        print(f"  {'':34s} {'baseline':>12s} {'promoted':>12s}")
+        kb = catalog_dir() / "kmas_benchmark_parity.parquet"
+        ka = catalog_dir() / "kmas_benchmark_adaptive_parity.parquet"
+        bpc, ppc = primary_cell(), promoted_primary_cell()
+        if kb.exists() and ka.exists():
+            tb, ta = pd.read_parquet(kb), pd.read_parquet(ka)
+            rb = tb[(tb.rung == float(bpc["rung"]))
+                    & (tb.min_area_deg2 == float(bpc["min_area_deg2"]))]
+            ra = ta[(ta.rung == float(ppc["rung"]))
+                    & (ta.min_area_deg2 == float(ppc["min_area_deg2"]))]
+            print(f"  {'near-side completeness':34s} "
+                  f"{rb.recovered.mean():12.4f} {ra.recovered.mean():12.4f}")
+        gb = photometry_dir() / "h1q_gate.parquet"
+        gu = detect_dir() / "upgrade_gate.parquet"
+        if gb.exists() and gu.exists():
+            b2 = pd.read_parquet(gb)
+            b2 = b2[(b2.variant == "conditioned_q") & (b2.split == "all")]
+            a2 = pd.read_parquet(gu)
+            a2 = a2[(a2.variant == "conditioned_q") & (a2.policy == "plain")]
+            rb2 = b2[(b2.rung == float(bpc["rung"]))
+                     & (b2.min_area == float(bpc["min_area_deg2"]))].iloc[0]
+            ra2 = a2[(a2.k == float(ppc["rung"]))
+                     & (a2.min_area == float(ppc["min_area_deg2"]))].iloc[0]
+            print(f"  {'observer-locked share (frac_m)':34s} "
+                  f"{rb2.frac_m*100:11.2f}% {ra2.frac_m*100:11.2f}%")
+            print(f"  {'gate cells passed':34s} "
+                  f"{int(b2.passes.sum()):9d} of 6 "
+                  f"{int((a2.sigma_poisson <= 1.0).sum()):9d} of 6")
+        print()
+        print("  WHY THIS IS NOT HARD RULE 8 / DECISION D4 BEING BROKEN:")
+        print("  1. No cell moved.  Both primaries sit where their own")
+        print("     pre-registered rules put them; this names one of two")
+        print("     catalogues that already exist.")
+        print("  2. It moves TOWARD the larger measured systematic.  A choice")
+        print("     that makes Headline B harder cannot manufacture a")
+        print("     Headline B detection.")
+        print("  3. The W3b gate was measured on this catalogue VERBATIM, so")
+        print("     tracking it needs no new gate argument.")
+        print("  SCOPE: W5's tracks.  Which catalogue W9's longitude")
+        print("  statistic runs on is NOT decided here and stays open.")
+
+    # ---------------------------------------------------------------- 10
+    head(10, "provenance")
     for m in sorted((detect_dir()).glob("*.manifest.json")) + \
             sorted(catalog_dir().glob("*.manifest.json")):
         j = json.loads(m.read_text())
