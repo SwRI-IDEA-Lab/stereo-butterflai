@@ -499,6 +499,21 @@ def main() -> int:
         columns={"y_a_dn": "y_a", "y_b_dn": "y_b"})
     out["fits12_contrast"] = PS.arm_b(paf_dn, runs, ffr[~ffr.pos.isin(bad)])
 
+    # The per-epoch series, saved.  A null that preserves autocorrelation
+    # needs the SERIES, not the per-run statistic, and re-reading 4522 PNGs
+    # to try a second null would make trying one expensive enough to skip.
+    ser = []
+    for name, apd, fr in (("png6", pa6, pfr6), ("png12", pa12, pfr12),
+                          ("fits12_pct", paf_pct, ffr[~ffr.pos.isin(bad)]),
+                          ("fits12_contrast", paf_dn,
+                           ffr[~ffr.pos.isin(bad)])):
+        s = apd[["run_key", "pos", "y_a", "y_b", "mu_a", "mu_b"]].copy()
+        s["t_days"] = s.pos.map(dict(zip(fr.pos, fr.t_days)))
+        s["sampling"] = name
+        ser.append(s)
+    pd.concat(ser, ignore_index=True).to_parquet(
+        probe_dir() / "cadence_series.parquet", index=False)
+
     for k, v in out.items():
         v["sampling"] = k
     allb = pd.concat(out.values(), ignore_index=True)

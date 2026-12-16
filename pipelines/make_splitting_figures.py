@@ -58,14 +58,17 @@ def main() -> int:
     gate = _read(png_gate_path(), "the PNG/FITS gate")
     ch = _read(channels_path(), "the temperature sequence")
     cad = _read(probe_dir() / "pairs_cadence.parquet", "Arm B at 6 hours")
+    rates = _read(probe_dir() / "cadence_null_rates.parquet", "the nulls")
+    stest = _read(probe_dir() / "null_self_test.parquet", "null calibration")
+    excess = _read(probe_dir() / "cadence_null_excess.parquet", "the excess")
 
     verdict = None
     vj = probe_dir() / "png_fits_gate.json"
     if vj.exists():
         verdict = json.loads(vj.read_text())
 
-    made = viz.all_figures(out_dir, cad=cad, sp=sp, ct=ct, summ=summ,
-                           kin=kin,
+    made = viz.all_figures(out_dir, cad=cad, rates=rates, self_test=stest,
+                           excess=excess, sp=sp, ct=ct, summ=summ, kin=kin,
                            tmp=tmp, gate=gate, verdict=verdict, ch=ch,
                            mk=png_channel_mk)
     for p in made:

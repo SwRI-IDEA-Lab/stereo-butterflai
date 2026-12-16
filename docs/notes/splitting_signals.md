@@ -145,7 +145,7 @@ inside the object's own footprint agree **exactly on 94.05% of 3160 pairs**
 morphological closing and opening changed the footprint. Neither is treated
 as the truth; both are in the table.
 
-## 5. Arm B — time dependence. **Weak at 12 hours, and at 6.**
+## 5. Arm B — time dependence. **Nothing at 12 hours, nothing at 6.**
 
 Per pair-run, a 1° aperture at each group's Carrington position, μ-regressed,
 over the run padded by ±2 days. Product set, complete windows with ≥ 6 epochs
@@ -293,6 +293,113 @@ on the FITS. The paired table above uses only runs that clear it at both.
 
 [`s08`](../results/figures/w6b/s08_cadence_light.png) shows all three panels:
 the statistic across samplings, the 881 runs at both cadences, and both tails.
+
+### 5.2 The negative tail, against a null that keeps the autocorrelation
+
+§5.1 left one thing open. At 6 hours **10.8%** of runs sat beyond z = −2
+against the epoch-shuffle null where 12 hours put 2.6% there, and the
+explanation offered — that finer samples are smoother, so a null that
+destroys the ordering inflates |z| on both sides — was *asserted*. It is
+measured here, and so is what survives it.
+
+**The mechanism is real.** Lag-1 autocorrelation of the μ-regressed aperture
+series, which nothing upstream had looked at:
+
+| sampling | lag-1, aperture a | lag-1, aperture b |
+|---|---:|---:|
+| FITS 12 h, contrast | 0.2768 | 0.3452 |
+| PNG 12 h, percentile | 0.2065 | 0.2508 |
+| **PNG 6 h, percentile** | **0.4923** | **0.5866** |
+
+A 6-hourly series is about **2.4× more autocorrelated** than a 12-hourly one.
+
+**And that is enough to break the epoch shuffle.** On AR(1) pairs drawn
+*independently* — built to have no relationship, so a correct null rejects
+5% of the time at p < 0.05 — the published null does this (n = 20 epochs):
+
+| lag-1 | epoch | circular | block | **ft** |
+|---|---:|---:|---:|---:|
+| 0.00 | 0.023 | 0.000 | 0.037 | 0.030 |
+| **0.21** *(12 h)* | 0.053 | 0.000 | 0.043 | 0.040 |
+| **0.59** *(6 h)* | 0.097 | 0.000 | 0.063 | **0.030** |
+| 0.85 | 0.270 | 0.000 | 0.180 | 0.060 |
+
+At the 12-hour autocorrelation the epoch shuffle is **roughly calibrated**;
+at the 6-hour one it rejects at about twice its nominal rate, and it degrades
+without limit as the series get smoother. **This is [D33](../known_dirt.md)**,
+and it is D30's shape — an estimator whose assumption fails quietly, in the
+interesting direction.
+
+**The published 12-hour Arm B result is unaffected, and if anything
+strengthened.** An over-rejecting null makes a *null* result harder to
+obtain, and §5's conclusion was a null result at a lag-1 where the inflation
+is small. Nothing in §5 moves.
+
+**Three replacement nulls, because one choice of null is a choice.** Each
+keeps a series' own temporal structure and destroys only the relationship
+between the two: a **circular shift** (autocorrelation preserved exactly),
+a **block permutation** (preserved to a measured block length), and a
+**phase randomisation** (the whole spectrum, hence the whole autocorrelation
+function, preserved). Significance is an **empirical p-value**, never a z —
+a rank correlation from nine epochs is not Gaussian, and D30 is this
+project's record of assuming otherwise.
+
+**One of them cannot be used here, and the reason is instructive.** The
+circular null has only *n* − 1 distinct surrogates, so its resolution is 1/n
+— and *n* is exactly what the cadence changes. p < 0.05 is unreachable for
+**67% of 12-hour runs** and 35% of 6-hour ones, so its 6 h / 12 h ratio
+measures its own floor lifting. It is the strictest null and the wrong
+instrument for this comparison. (Writing it the obvious way — 499 draws from
+those *n* − 1 shifts — made it *anti*-conservative instead, scoring 1-in-9
+evidence as p = 0.002. The calibration table above caught that, which is what
+the calibration table is for.)
+
+**The answer.** Fraction of runs in the left tail at p < 0.1, where a correct
+null gives 0.1000:
+
+| null | 12 h | 6 h | ratio | |
+|---|---:|---:|---:|---|
+| epoch | 0.1073 | 0.1602 | **1.49** | the published null |
+| block | 0.0797 | 0.1118 | 1.40 | preserves lag 1 only |
+| **ft** | **0.1149** | **0.1235** | **1.07** | spectrum preserved, no floor |
+
+**Under the null that can be believed, the growth is 1.07, not 1.49. The
+6-hour negative tail was mostly the null.**
+
+**What survives is the other tail.** Excess over the phase-randomised null's
+own rate at p < 0.05, in points of the population:
+
+| | 12 h | 6 h |
+|---|---:|---:|
+| **left** (apertures moving APART) | +1.56 | +2.61 |
+| **right** (apertures moving TOGETHER) | **+4.13** | **+5.70** |
+
+The excess of pairs moving *together* is more than twice the excess moving
+apart, at both cadences.
+
+**And only the right tail looks like anything.** If an excess is real it
+should have properties; a chance excess looks like the population it came
+from. At 6 hours:
+
+| | left tail (n = 74) | the rest (n = 794) | right tail (n = 104) |
+|---|---:|---:|---:|
+| separation, deg | 16.74 | 18.32 | **11.91** |
+| μ of aperture a | 0.800 | 0.800 | 0.786 |
+| lag-1 | 0.489 | 0.471 | **0.623** |
+
+**The left-tail runs are indistinguishable from the population on every
+covariate.** The right-tail runs are not: they are the **closest** pairs, and
+the smoothest. Pairs that sit nearer together brighten together — which is
+what one region does, and the opposite of a splitting signal.
+
+**So the tail is answered and it answers against splitting.** There is no
+population of blended pairs whose two halves evolve independently, at either
+cadence, under any null that respects the data's own smoothness. What the
+time axis carries is evidence that a blended envelope behaves like **one**
+thing. Arm A's saddle remains the only signal that separates.
+
+[`s09`](../results/figures/w6b/s09_autocorrelation_nulls_light.png): the
+calibration, both tails, and the surviving excess.
 
 ## 6. Arm C — kinematic. **Weaker still, and mostly for want of a span.**
 
@@ -478,8 +585,9 @@ one that carries separation information**, and it carries it in rank units
 (AUC 0.98 against the matched different-envelope control, agreeing between
 the pooled and same-frame comparisons) and not in field units (0.58 for the
 same quantity in quiet-Sun units). Time dependence does not
-separate these pairs at 12 hours (0.21 σ against its own shuffle null) and
-does not at 6 hours either (0.17 → 0.17 σ, paired, p = 0.09). Differential
+separate these pairs at 12 hours (0.21 σ against its own shuffle null), does
+not at 6 hours (0.17 → 0.17 σ, paired, p = 0.09), and its apparent 6-hour
+tail is a mis-calibrated null (D33) rather than asynchrony. Differential
 motion does not clear its own scatter in three runs out of four at the spans
 available. And the hotter channels, which were the most plausible of the
 four *a priori*, buy **+0.32 percentile points at 195 Å and −0.20 at
@@ -518,13 +626,14 @@ never to the data.
 - What is the **11.7%** of pairs for which a coronal channel beats 304 by
   more than 5 percentile points? Two separate loop systems under one
   chromospheric envelope would look exactly like that, and so would noise.
-- **Answered (section 5.1): no.** Doubling the cadence moves the shuffle z
-  by +0.07 sigma at p = 0.09 on 881 paired runs, in the wrong direction for
-  asynchrony. What is still open is the minority: 10.8% of runs sit beyond
-  z = -2 at 6 hours against 2.6% at 12, and that tail is inflated
-  symmetrically by autocorrelation, so isolating the part of it that is real
-  needs a null that preserves the series' own autocorrelation -- a block or
-  phase-randomised shuffle, not an epoch shuffle.
+- **Answered (sections 5.1 and 5.2): no, twice.** Doubling the cadence moves
+  the shuffle z by +0.07 sigma at p = 0.09 on 881 paired runs, and the
+  6-hour negative tail does not survive a null that keeps the
+  autocorrelation (growth 1.49 -> 1.07; D33). What remains open is the
+  **right** tail: an excess of +5.70 points of pairs moving TOGETHER,
+  concentrated in the closest pairs (11.91 deg against 18.32). That is a
+  measurement of blending, not of splitting, and whether it is worth a
+  statistic of its own is a question for W7.
 - Is the rank/field-unit split in Arm A a property of the conditioned field's
   compressed upper tail, or of the saddle? A quantile-transformed field would
   separate the two.
@@ -544,11 +653,12 @@ python pipelines/verify_pngs.py                        # must report 0 bad
                                                        # also writes
                                                        # png_coverage.parquet
 python pipelines/probe_splitting_cadence.py            # Arm B at 6 h, gated
-python pipelines/make_splitting_figures.py             # s01-s08, light and dark
+python pipelines/probe_splitting_nulls.py              # the tail, vs 3 nulls
+python pipelines/make_splitting_figures.py             # s01-s09, light and dark
 ```
 
 As published: `verify_pngs.py` **15 checks, 0 failed** over the complete
-15 536-file mirror; **392 tests pass**; and `verify_w4.py` 50/0,
+15 536-file mirror; **401 tests pass**; and `verify_w4.py` 50/0,
 `verify_w5.py` 37/0 and `verify_w6.py` 41/0 still pass, with
 `config/project.yaml` untouched — the probe registers nothing, so no section
 hash moved and no upstream product went stale.
@@ -567,4 +677,6 @@ PNG-against-FITS gate ·
 [`s07`](../results/figures/w6b/s07_temperature_sequence_light.png) the
 temperature sequence ·
 [`s08`](../results/figures/w6b/s08_cadence_light.png) Arm B at 12 hours
-against Arm B at 6.
+against Arm B at 6 ·
+[`s09`](../results/figures/w6b/s09_autocorrelation_nulls_light.png) the
+nulls, calibrated and applied.

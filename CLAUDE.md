@@ -21,7 +21,7 @@ butterflai2. The scientific plan is [OUTLINE.md](OUTLINE.md) — **read §3
 |---|---|
 | [OUTLINE.md](OUTLINE.md) | the science, the twelve workstreams W0–W11, and the kill criterion |
 | [docs/conventions.md](docs/conventions.md) | **normative.** Coordinates, formats, pre-registration, machine limits |
-| [docs/known_dirt.md](docs/known_dirt.md) | D1–D32: every defect that can silently corrupt a result, and its guard |
+| [docs/known_dirt.md](docs/known_dirt.md) | D1–D33: every defect that can silently corrupt a result, and its guard |
 | [docs/results/w0-scaffolding.md](docs/results/w0-scaffolding.md) | **the W0 results report**, with figures: what the scaffolding measured while being built |
 | [docs/results/w1-harvest-ingest.md](docs/results/w1-harvest-ingest.md) | **the W1 results report**: the mirror, the cube, and what the full archive turned out to contain |
 | [docs/results/w4-detection.md](docs/results/w4-detection.md) | **the W4 results report**: the catalogue, the wrap measurement, KMAS recall, and **§9, the gated upgrade and the PROMOTE verdict** |
@@ -192,10 +192,12 @@ stereo_butterflai/
                              union-find sweep; wrap by modular indexing (W6b)
   detect/apertures.py        aperture extraction, the mu regression and the
                              growth / transient statistics              (W6b)
+  detect/surrogates.py       nulls that KEEP a series' autocorrelation and
+                             an empirical p, never a z (D33)            (W6b)
   io/png_map.py              the 8-bit palette inverted from the frame's own
                              colours.  index 0 is NO COVERAGE, not darkness,
                              and ONLY RANK STATISTICS transfer         (W6b)
-  viz/splitting.py           the s01-s08 figure set                     (W6b)
+  viz/splitting.py           the s01-s09 figure set                     (W6b)
   catalog/ stats/                                                  (W7..W9)
                              W5 and W6 read `_w4_common.tracking_catalogue()`
                              -- the PI's choice, never a hard-coded filename
@@ -282,9 +284,12 @@ pipelines/
   probe_splitting_cadence.py  Arm B at 6 h on the PNG series, GATED.  Three
                              samplings through ONE estimator; png12 is png6
                              DECIMATED, never a second fetch
+  probe_splitting_nulls.py   the 6-h tail against three AUTOCORRELATION-
+                             PRESERVING nulls (D33).  Section 0 calibrates
+                             every null on data built to have no signal
   verify_pngs.py             the PNG mirror against the listing, the ledger,
                              SPICE and the FITS cadence
-  make_splitting_figures.py  the probe figure set s01-s08
+  make_splitting_figures.py  the probe figure set s01-s09
   make_fixtures.py           synthetic fixture (--check verifies reproducibility)
   make_real_fixture.py       reduce downloaded FITS into the committed fixture
   make_kmas_fixture.py       extract the KMAS excerpt incl. its F2 defect
@@ -314,7 +319,7 @@ and [w6-crosslink.md](docs/results/w6-crosslink.md).
 > **3160 blended pair-epochs, 1199 pair-runs, 29 928 control rows**, over the
 > product set and the promoted set as a partial answer key.
 > `verify_pngs.py` **15 checks, 0 failed** over the complete 15 536-file PNG
-> mirror; **392 tests pass**; `verify_w4.py` 50/0, `verify_w5.py` 37/0 and
+> mirror; **401 tests pass**; `verify_w4.py` 50/0, `verify_w5.py` 37/0 and
 > `verify_w6.py` 41/0 still pass -- the probe staled nothing.
 >
 > **Arm A (spatial topology) separates; Arms B and C do not.** Against the
@@ -353,6 +358,41 @@ and [w6-crosslink.md](docs/results/w6-crosslink.md).
 > filling one 12-h frame fills two or three 6-h ones, so **the 12-h transient
 > fraction was an upper bound** and the PI's expectation holds more strongly
 > at the resolving cadence.
+>
+> ### DEFECT D33: an EPOCH SHUFFLE is not a null for two autocorrelated series.
+>
+> It compares a SMOOTH series against a JAGGED one, so any two
+> serially-correlated series beat it whether or not they are related, and it
+> degrades as the sampling gets finer. Measured on **UNRELATED AR(1) pairs**
+> at a nominal 0.05, it rejects at **0.05 when lag-1 is 0.21** and **0.10 at
+> 0.59**, reaching **0.27 at 0.85**. The real series sit at lag-1 **0.21/0.25
+> at 12 h and 0.49/0.59 at 6** -- a 6-hourly series is **2.4x more
+> autocorrelated** -- so the 6-h negative tail was **mostly the null**.
+> D30's shape again.
+>
+> **`detect/surrogates.py` supplies three nulls that keep the
+> autocorrelation** and an EMPIRICAL p, never a z: circular shift (exact, but
+> resolution **1/n**, so unusable at short n and NEVER for a cadence
+> comparison -- 67% of 12-h runs cannot reach p < 0.05), block permutation
+> (to a MEASURED length), phase randomisation (whole spectrum, no
+> length-dependent floor). Under the last, the left tail grows **1.07**
+> across the cadence step against the epoch shuffle's **1.49**.
+>
+> **The published 12-h Arm B is UNAFFECTED and if anything strengthened**: an
+> over-rejecting null makes a NULL result harder to obtain. **Not transferred
+> to W6's leakage null, which was NOT checked** -- it permutes bin assignment
+> within a rotation and its statistic is a binned Fourier amplitude, a
+> different structure. That is an open question, not a finding.
+>
+> **WHAT SURVIVES IS THE OTHER TAIL, and it argues AGAINST splitting.**
+> Excess over the phase-randomised null at p < 0.05, in points: apart
+> **+1.56 (12 h) / +2.61 (6 h)**, together **+4.13 / +5.70**. And only the
+> right tail looks like anything -- left-tail runs are indistinguishable from
+> the population on every covariate (separation 16.74 against 18.32, mu 0.800
+> against 0.800), while right-tail runs are the **CLOSEST** pairs (11.91 deg)
+> and the smoothest (lag-1 0.623). Pairs that sit nearer together brighten
+> together, which is what ONE region does. **Arm A's saddle remains the only
+> signal that separates.**
 >
 > **The PNG path reproduces the FITS at 304, so Arm D is readable -- and Arm
 > D is a clean negative.** On the **COMPLETE mirror, 15 536 files / 8.3 GB**:
@@ -908,6 +948,7 @@ python pipelines/w6_report_numbers.py        # every number in the W6 report
 python pipelines/probe_splitting_signals.py  # the splitting diagnostic, Arms A/B/C
 python pipelines/probe_splitting_channels.py # Arm D, gated on the 304 PNG
 python pipelines/probe_splitting_cadence.py  # Arm B at 6 h, gated on the same
+python pipelines/probe_splitting_nulls.py    # the tail, against 3 nulls (D33)
 python pipelines/verify_pngs.py              # the PNG mirror; must be 0 bad
 bash   pipelines/run_w5.sh --detach          # the whole W5 chain, survives a disconnect
 bash   pipelines/run_w5.sh --status          # from any later shell, any day

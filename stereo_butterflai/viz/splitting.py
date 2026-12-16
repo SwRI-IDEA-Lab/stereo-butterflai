@@ -25,7 +25,7 @@ from .style import STATUS, caption, palette
 
 __all__ = ["depth_control_figure", "topology_figure", "kinematic_figure",
            "temporal_figure", "shuffle_figure", "channel_figure",
-           "gate_figure", "cadence_figure", "all_figures"]
+           "gate_figure", "cadence_figure", "null_figure", "all_figures"]
 
 _NOT_A_RULE = ("This is a DIAGNOSTIC. It selects nothing, and no splitting "
                "rule may be adopted from it without a prior "
@@ -472,8 +472,96 @@ def cadence_figure(cad, *, mode="light", min_epochs=6):
     return fig
 
 
+# --------------------------------------------------------------------- s09
+def null_figure(rates, self_test=None, excess=None, *, mode="light"):
+    """s09 -- the epoch shuffle against nulls that keep the autocorrelation.
+
+    Three panels, in the order the argument runs: does each null return its
+    own nominal rate on data with no signal; what the real series' rates are
+    on each side; and what excess survives the null that can be believed.
+    """
+    p = palette(mode)
+    c = p["categorical"]
+    nulls = ["epoch", "circular", "block", "ft"]
+    cols = dict(zip(nulls, [c[3], c[2], c[4 % len(c)], c[0]]))
+    fig, axes = plt.subplots(1, 3, figsize=(13.4, 4.3))
+
+    ax = axes[0]
+    if self_test is not None and len(self_test):
+        s = self_test[self_test.n == 20]
+        for k in nulls:
+            g = s[s.null == k].sort_values("lag1")
+            ax.plot(g.lag1, g.reject_rate, marker="o", ms=4, lw=1.4,
+                    color=cols[k], label=k)
+        ax.axhline(0.05, color=p["text_secondary"], lw=1.0, ls=":")
+        ax.text(0.01, 0.052, "nominal 0.05", fontsize=7,
+                color=p["text_secondary"])
+        for x, lab in ((0.25, "12 h"), (0.54, "6 h")):
+            ax.axvspan(x - 0.05, x + 0.05, color=p["text_secondary"],
+                       alpha=0.10)
+            ax.text(x, ax.get_ylim()[1], lab, fontsize=7, ha="center",
+                    va="top", color=p["text_secondary"])
+    ax.set_xlabel("lag-1 autocorrelation of each series")
+    ax.set_ylabel("rejection rate at a nominal 0.05")
+    ax.set_title("on UNRELATED series: does the null work?")
+    ax.legend(fontsize=7, frameon=False)
+    ax.grid(alpha=0.25, lw=0.5)
+
+    ax = axes[1]
+    order = ["png12", "png6"]
+    x = np.arange(len(order) * 2)
+    w = 0.2
+    for i, k in enumerate(nulls):
+        vals = []
+        for samp in order:
+            for side in ("left", "right"):
+                r = rates[(rates.sampling == samp) & (rates.null == k)
+                          & (rates.side == side)]
+                vals.append(float(r["frac_p_lt_0.1"].iloc[0])
+                            if len(r) else np.nan)
+        ax.bar(x + (i - 1.5) * w, vals, width=w, color=cols[k], alpha=0.9,
+               label=k)
+    ax.axhline(0.10, color=p["text_secondary"], lw=1.0, ls=":")
+    ax.set_xticks(x)
+    ax.set_xticklabels(["12 h\nAPART", "12 h\ntogether",
+                        "6 h\nAPART", "6 h\ntogether"], fontsize=7.5)
+    ax.set_ylabel("fraction of runs with p < 0.1")
+    ax.set_title("the real series, both tails")
+    ax.legend(fontsize=7, frameon=False, ncol=2)
+    ax.grid(alpha=0.25, lw=0.5, axis="y")
+
+    ax = axes[2]
+    if excess is not None and len(excess):
+        lab, val, col = [], [], []
+        for samp in order:
+            for side in ("left", "right"):
+                r = excess[(excess.sampling == samp) & (excess.side == side)]
+                if not len(r):
+                    continue
+                lab.append(f"{'12 h' if samp == 'png12' else '6 h'}\n"
+                           f"{'APART' if side == 'left' else 'together'}")
+                val.append(float(r.excess_points.iloc[0]))
+                col.append(c[3] if side == "left" else c[0])
+        ax.bar(np.arange(len(val)), val, color=col, alpha=0.9, width=0.62)
+        ax.set_xticks(np.arange(len(lab)))
+        ax.set_xticklabels(lab, fontsize=7.5)
+    ax.axhline(0.0, color=p["text_secondary"], lw=1.0)
+    ax.set_ylabel("excess over the null's own rate (points)")
+    ax.set_title("what survives the believable null")
+    ax.grid(alpha=0.25, lw=0.5, axis="y")
+
+    caption(fig, "The epoch shuffle invents signal on autocorrelated series "
+                 "and 6-hourly series are twice as autocorrelated as "
+                 "12-hourly ones, so the 6-hour negative tail was mostly the "
+                 "null. What survives is an excess of pairs moving TOGETHER. "
+                 "NOT A SPLITTING RULE.", mode)
+    fig.tight_layout(rect=(0, 0, 1, 0.97))
+    return fig
+
+
 def all_figures(out_dir, *, sp=None, ct=None, summ=None, kin=None, tmp=None,
-                gate=None, verdict=None, ch=None, mk=None, cad=None):
+                gate=None, verdict=None, ch=None, mk=None, cad=None, rates=None,
+                self_test=None, excess=None):
     """Render whatever the probe has produced, light and dark."""
     from .style import save_both_modes
     made = []
@@ -501,4 +589,8 @@ def all_figures(out_dir, *, sp=None, ct=None, summ=None, kin=None, tmp=None,
     if cad is not None and len(cad):
         made += save_both_modes(lambda m: cadence_figure(cad, mode=m),
                                 out_dir, "s08_cadence")
+    if rates is not None and len(rates):
+        made += save_both_modes(
+            lambda m: null_figure(rates, self_test, excess, mode=m),
+            out_dir, "s09_autocorrelation_nulls")
     return made
