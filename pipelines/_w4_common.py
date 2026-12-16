@@ -32,6 +32,7 @@ __all__ = [
     "is_licensed", "kmas_csv_path", "promoted_cells", "promoted_primary_cell",
     "is_licensed_promoted", "work_hash_for", "licensed_for", "excluded_for",
     "tracking_choice", "tracking_catalogue", "work_hash_track",
+    "catalogue_path",
 ]
 
 #: Log/state file prefix, so W4's runner files sit beside W1's, W2's and W3's
@@ -248,11 +249,22 @@ def tracking_choice() -> dict:
             "reason": str(trk["reason"])}
 
 
+def catalogue_path(detector: str, eps_split: str) -> Path:
+    """The ONE naming rule for a W4 detection catalogue.
+
+    W5 needs the promoted catalogue too -- as a labelled diagnostic, to answer
+    the fragmentation question -- so the rule is parameterised here rather
+    than written a second time in a W5 module.  One constant written twice is
+    two constants that can drift (defect D22).
+    """
+    tag = "" if detector == "baseline" else f"{detector}_"
+    return catalog_dir() / f"detections_w4_{tag}{eps_split}.parquet"
+
+
 def tracking_catalogue() -> Path:
     """The catalogue file W5 reads, named from the decision and never guessed."""
     t = tracking_choice()
-    tag = "" if t["detector"] == "baseline" else f"{t['detector']}_"
-    return catalog_dir() / f"detections_w4_{tag}{t['eps_split']}.parquet"
+    return catalogue_path(t["detector"], t["eps_split"])
 
 
 def work_hash_track() -> str:

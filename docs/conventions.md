@@ -592,3 +592,90 @@ A group is recovered if it falls **inside** an object's footprint, tested
 against the label map. Not a bounding box — a box is not a footprint. Not a
 radius, and never a nearest-object fallback, which would turn containment
 into proximity: the rule OUTLINE §6(a) explicitly rejected.
+
+## 10. Tracking and identity (W5)
+
+**Normative.** These are the rules a later workstream must not quietly break.
+
+### 10.1 The graph is the product; tracks are views of it
+
+The lineage is stored **once**, as a Parquet node table and a Parquet edge
+list (§2: never a pickled graph). Both identity policies are deterministic
+reductions over that one graph, computed on read:
+
+```
+dominant_parent :  edge.mutual
+strict          :  edge.mutual and n_parents == 1 and n_children == 1
+```
+
+Because `mutual` already means *each endpoint is the other's largest overlap*,
+the two policies differ by exactly the merge/split clause. **`strict` is
+primary** (DeForest et al. 2007, the canonical solar rule); both are reported
+for every track statistic, so the policy is a covariate and never a hidden
+assumption. Identity edges form a matching, so a track is a simple chain, and
+`tracks.assign_tracks` **asserts** it: a duplicated in- or out-edge would fuse
+two physically distinct regions into one lifetime, silently.
+
+**Store measurements, derive labels.** Every edge carries `inter_deg2`, both
+overlap fractions and IoU; `kind` is a pure function of those plus
+`merge_split_min_fraction`. A reader can reclassify without re-associating.
+
+### 10.2 Overlap is pointwise. Prediction is not.
+
+D12's doubling rule exists for **neighbourhood** operations. An intersection
+of two undoubled label arrays is elementwise and already correct at the seam,
+so association needs no doubling. What must wrap is the **gap-closing shift**
+(`np.roll` on the longitude axis) and **every longitude difference**, which
+goes through `grid.lon_delta`. A raw subtraction puts a seam-straddling object
+360° away.
+
+### 10.3 Prediction is gap-closing only, and the measured drift never feeds back
+
+The rotation law is a **prediction term for bridging gaps**, never an input to
+frame-to-frame association — over 12 h the four laws disagree by well under an
+object's own size, and consecutive-frame edges are identical under all four.
+
+The per-track measured drift is an **output**. Fitting a rotation law to the
+data a longitude statistic is then computed on is the 2003 error (hard rule
+7), and the separation is structural, not promised: **`track/rotation.py` must
+never import `track/drift.py`**, asserted by both `tests/test_track.py` and
+`verify_w5.py` check 14 by parsing the source.
+
+**No rate in the ladder is a sunspot rate.** sunpy documents `allen` as
+Allen's *Astrophysical Quantities*. Registering a fifth law is a
+pre-registration, not an edit (defect D24).
+
+### 10.4 An empty label is not an object
+
+`detect.baseline.detect` numbers its output `1..n` with no gaps. Any code path
+that **clips** a stored label map rather than re-detecting it — the
+near-side-blinded control does — breaks that invariant and leaves holes.
+Anything enumerating `1..max(label)` must skip labels with no pixels, or it
+creates nodes with NaN centroids and zero area that track as themselves
+(defect D27).
+
+### 10.5 A survival statistic needs failures in its denominator
+
+`survived_transit` is **vacuous by construction** and is reported as such
+(defect D26, W5 report §6). A transit is defined as a far-side run inside one
+track, so it cannot exist unless identity already carried across it. Never
+quote it as a result. The same caution applies to `n_far_side_entries` and
+`n_far_side_returns`: an entry requires a near-side node followed by a
+far-side node *in the same track*, so they bound the tracker's **continuity**,
+not a region's survival. Changing `preregistered.tracker.survival_definition`
+is a pre-registration decision.
+
+### 10.6 An estimator may be corrected; a pre-registered constant may not
+
+The drift profile quotes the **median** with `1.4826·MAD/sqrt(n)`, not an
+inverse-variance mean: on three-point fits the formal OLS error is unreliable
+in a direction that manufactures false precision (defect D28). Choosing a
+robust estimator is a method correction, because the estimator was never
+pre-registered. Changing `merge_split_min_fraction`, the ladder, the gap
+horizon or the rotation law to make a result come out better is not.
+
+### 10.7 Tracking the series backwards must give the same edges
+
+Mutual maximum overlap is symmetric, so a correct implementation is
+time-reversible up to gap closing, which looks forward only. The forward-only
+edge count is a **measured defect rate**, reported, not a target.

@@ -145,3 +145,51 @@ to two separate, separately-tracking regions in the promoted one, that is
 evidence the single label was hiding two objects — obtainable without
 implementing any splitting rule at all, and without letting a near-side
 statistic choose a detector (hard rule 8, decision D4).
+
+---
+
+## W5's verdict (2026-12-16): the single label was hiding two objects
+
+The question this note parked — *is a blended EUV envelope one region or
+two?* — now has tracks to answer it with, and **both independent readings
+point the same way.** Full numbers in
+[the W5 report §9](../results/w5-tracking.md).
+
+**6703 recovered KMAS group-days sit in a baseline object; 3133 of them
+(46.74%) in one holding ≥ 2 groups** — reproducing W4's independently
+measured 0.4674 through an entirely different code path.
+
+**Reading A — blended envelopes live more eventful, shorter lives.** A
+blended object spends **0.4595** of its nodes in a merge and **0.4373** in a
+split, against **0.2509 / 0.2357** for a single-group object, and its track is
+**3 nodes long against 9**. An envelope containing two sunspot groups is not a
+stable region that happens to be large; it is a region that keeps coming apart
+and re-forming.
+
+**Reading B — a tighter threshold separates them.** Of the 654 blended
+baseline objects the promoted adaptive detector still finds, **72.17% resolve
+into two or more separate, separately-tracking promoted tracks.** Only 27.83%
+remain a single promoted track.
+
+That is the test this note's addendum proposed, run exactly as proposed: no
+splitting rule implemented, and no near-side statistic allowed to choose a
+detector.
+
+### What this does and does not license
+
+**It does not change anything by itself.** It picks no detector and moves no
+cell (hard rule 8, decision D4). The PI's 2026-12-16 choice to track the
+baseline catalogue stands, and the promotion verdict stands.
+
+**Lifetimes are deliberately not compared.** Defect D6 has KMAS reusing
+`group_id` across physically distinct groups, which sits exactly on the
+lifetime axis — so the one comparison that would look most decisive is the
+one that cannot be trusted.
+
+**What it changes is the standing of the question.** Before W5 this was a
+suspicion supported by a probe that split footprints by their own cores.
+After W5 it is a measurement in track space, from two directions, on the
+instrument of record. **Implementing a splitting rule would make this note a
+pre-registration and require the W3b gate to be re-earned on the split
+catalogue.** That is a decision for the PI, and it is now a decision with
+evidence behind it rather than a hunch.

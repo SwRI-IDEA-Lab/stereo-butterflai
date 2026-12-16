@@ -82,6 +82,11 @@ class Preregistered:
     #: the promotion is a verdict about a systematic, this is a choice about
     #: completeness, and conflating them would let one rewrite the other.
     tracking: dict | None = None
+    #: HOW W5 tracks: the association rule, the gap horizon, the identity
+    #: policy and the drift-is-an-output rule.  Separate from ``tracking`` for
+    #: the same reason ``tracking`` is separate from ``promotion`` -- one block
+    #: per decision, so re-deciding one restamps only what depends on it.
+    tracker: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -227,13 +232,30 @@ PROMOTION_SECTIONS = DETECT_SECTIONS + (
 
 #: Config sections W5's TRACKS depend on.
 #:
-#: ``preregistered.tracking`` names which catalogue W5 builds tracks from, so
-#: changing that choice must restamp the tracks -- and nothing else.  Neither
-#: ``promotion`` nor ``upgrade`` is here: re-deciding what W5 tracks cannot be
-#: allowed to stale the promoted catalogue or the gate verdict, which were
-#: settled by rules of their own before this choice existed.
+#: ``preregistered.tracking`` names WHICH catalogue W5 builds tracks from and
+#: ``preregistered.tracker`` names HOW it tracks, so changing either must
+#: restamp the tracks -- and nothing else.  Neither ``promotion`` nor
+#: ``upgrade`` is here: re-deciding what W5 tracks cannot be allowed to stale
+#: the promoted catalogue or the gate verdict, which were settled by rules of
+#: their own before this choice existed.
+#:
+#: THE THREE ROTATION LEAVES ARE A CORRECTION, NOT A FLOURISH.  Until W5 they
+#: appeared in NO section hash at all -- not here, not in
+#: :data:`DETECT_SECTIONS`, and deliberately not in
+#: :data:`PHOTOMETRY_SECTIONS` (pinned by
+#: ``tests/test_photometry.py::test_rotation_laws_are_not_a_photometry_dependency``).
+#: That was right while nothing read them.  W5 is the first reader: the tracker
+#: predicts a gap-closing position from ``reference_rotation`` in
+#: ``rotation_frame``, and reports sensitivity across ``rotation_laws``.
+#: Leaving them out would key the tracks on a hash that does not cover
+#: something the tracker reads -- the converse of defect D23, and the same
+#: silent fault :data:`UPGRADE_SECTIONS` was split out to avoid.
 TRACK_SECTIONS = DETECT_SECTIONS + (
     "preregistered.tracking",
+    "preregistered.tracker",
+    "preregistered.rotation_laws",
+    "preregistered.reference_rotation",
+    "preregistered.rotation_frame",
 )
 
 
@@ -332,6 +354,7 @@ def load_config(path: str | Path | None = None, *, reload: bool = False) -> Conf
             second_attempt=dict(pre.get("second_attempt", {})),
             promotion=(dict(pre["promotion"]) if pre.get("promotion") else None),
             tracking=(dict(pre["tracking"]) if pre.get("tracking") else None),
+            tracker=(dict(pre["tracker"]) if pre.get("tracker") else None),
             detection=dict(pre.get("detection", {})),
         ),
         raw=raw,
@@ -639,6 +662,82 @@ def _validate(cfg: Config) -> None:
         if promo and not promo.get("keep_baseline_catalogue", False):
             raise ValueError(
                 "tracking a catalogue requires keep_baseline_catalogue")
+
+    # --------------------------------------- W5 pre-registration: the TRACKER
+    trkr = getattr(p, "tracker", None)
+    if trkr:
+        # The association rule is named, not described, so a future change of
+        # rule is a change to a pre-registered constant rather than an edit to
+        # a function.  DeForest et al. (2007) is the canonical solar rule.
+        if trkr["rule"] != "mutual_max_overlap":
+            raise ValueError(
+                f"preregistered.tracker.rule is {trkr['rule']!r}; W5 "
+                "implements 'mutual_max_overlap' (DeForest et al. 2007).  "
+                "A different rule is a re-registration, not a config edit.")
+        if trkr["overlap_measure"] != "cos_lat_area_deg2":
+            raise ValueError(
+                "preregistered.tracker.overlap_measure must be "
+                "'cos_lat_area_deg2'.  A pixel count weights a region at "
+                "|lat| 50 down by a third against an equatorial one, on the "
+                "same axis W5 reports drift against.")
+        # Prediction only, and only where it is needed.  Fitting a rotation
+        # law to the data the longitude statistic is then computed on is the
+        # 2003 error (hard rule 7); so is quietly letting a measured drift
+        # become an input.
+        if trkr["predict_for"] != "gap_closing_only":
+            raise ValueError(
+                "preregistered.tracker.predict_for must be "
+                "'gap_closing_only': frame-to-frame drift is at most 0.52 "
+                "deg per 12 h step, under one working pixel, so prediction "
+                "buys nothing there and only widens what the law can touch.")
+        if trkr["rotation_law"] not in p.rotation_laws:
+            raise ValueError(
+                f"preregistered.tracker.rotation_law "
+                f"{trkr['rotation_law']!r} is not in "
+                f"preregistered.rotation_laws {list(p.rotation_laws)}")
+        if trkr["drift"] != "measured_and_reported_never_fed_back":
+            raise ValueError(
+                "preregistered.tracker.drift must read "
+                "'measured_and_reported_never_fed_back'.  W5 fits each "
+                "track's own drift and REPORTS it; feeding a measured rate "
+                "back into prediction is the 2003 error (hard rule 7), and "
+                "the rule is enforced structurally as well as here.")
+        # The horizon must be ON the ladder it is reported across, or the
+        # primary is a point nobody plotted.
+        ladder = [int(g) for g in trkr["gap_ladder"]]
+        if int(trkr["max_gap_frames"]) not in ladder:
+            raise ValueError(
+                f"preregistered.tracker.max_gap_frames "
+                f"{trkr['max_gap_frames']} is not in gap_ladder {ladder}; "
+                "the primary horizon must be one of the rungs it is reported "
+                "across")
+        if sorted(ladder) != ladder or len(set(ladder)) != len(ladder):
+            raise ValueError(
+                "preregistered.tracker.gap_ladder must be sorted and unique")
+        if min(ladder) < 0:
+            raise ValueError("a gap horizon cannot be negative")
+        # Two policies, and they must be two.  The whole point is that the
+        # tracker's identity rule is a reported covariate rather than a hidden
+        # assumption (hazard H3), which needs an actual alternative.
+        policies = ("strict", "dominant_parent")
+        for key in ("identity_policy", "identity_alternate", "drift_policy"):
+            if trkr[key] not in policies:
+                raise ValueError(
+                    f"preregistered.tracker.{key} is {trkr[key]!r}; must be "
+                    f"one of {policies}")
+        if trkr["identity_policy"] == trkr["identity_alternate"]:
+            raise ValueError(
+                "preregistered.tracker.identity_policy and "
+                "identity_alternate must differ: reporting a result under "
+                "one policy 'and' the same policy is not a sensitivity.")
+        if not 0.0 < float(trkr["merge_split_min_fraction"]) < 1.0:
+            raise ValueError(
+                "preregistered.tracker.merge_split_min_fraction must lie in "
+                "(0, 1)")
+        if not 0.0 < float(trkr["near_side_half_angle_deg"]) <= 90.0:
+            raise ValueError(
+                "preregistered.tracker.near_side_half_angle_deg must lie in "
+                "(0, 90]; 90 is the definition W4's KMAS benchmark uses")
 
     # ------------------------------------------------ W3 pre-registration
     if p.eps_unit_at_mu != 1.0:

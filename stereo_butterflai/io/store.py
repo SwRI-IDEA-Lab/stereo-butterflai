@@ -31,7 +31,8 @@ from ..config import config_hash, load_config
 __all__ = ["create_cube", "open_cube", "write_frame", "to_hdf5", "from_hdf5",
            "cube_attrs", "create_geometry_cube", "write_geometry_frame",
            "open_geometry_root", "create_conditioned_cube",
-           "write_conditioned_frame", "open_conditioned_root"]
+           "write_conditioned_frame", "open_conditioned_root",
+           "create_label_cube", "write_label_frame", "open_label_root"]
 
 _VAR = "euv304"
 _VALID = "valid"
@@ -380,3 +381,90 @@ def write_conditioned_frame(path: str | Path, index: int, contrast: np.ndarray,
     root[_CONTRAST][index] = contrast.astype("float32")
     root[_EXTRAP][index] = extrapolated.astype(bool)
     root[_COVER][index] = coverage.astype("uint8")
+
+
+# ------------------------------------------------------------- W5 labels
+
+_LABELS = "labels"
+
+
+def create_label_cube(path: str | Path, times: Sequence[Any],
+                      cells: Sequence[str], *, detector: str = "",
+                      detect_hash: str = "", overwrite: bool = False) -> Path:
+    """The W5 label cube: one integer label map per frame per ladder cell.
+
+    WHY IT EXISTS.  The W4 catalogue carries centroids, bounding boxes and
+    areas -- not pixel masks.  W5's association is footprint overlap (the
+    canonical solar rule) and W6's KMAS cross-link is footprint containment,
+    so both need the label map.  W4's benchmark solved this by re-detecting
+    each frame it looked at; W5 would have to re-detect once per frame pair
+    per track set, which is why the maps are materialised once here.
+
+    LIKE THE GEOMETRY CUBE, THIS IS DERIVED AND NOT PRIMARY.  Every array is
+    exactly what ``detect.baseline.detect`` (or ``detect.adaptive``) returns
+    for that frame and cell, and ``verify_w5.py`` re-derives a sample and
+    compares bitwise, so the cube cannot drift from the detector that wrote
+    the catalogue.
+
+    ``int16`` is deliberate: a frame at the loosest rung holds a few hundred
+    objects, far inside the type, and the arrays are overwhelmingly zero so
+    they compress hard.  ``uint8`` would silently wrap on a busy frame at the
+    loose end of the ladder -- a label 256 becoming label 0 is a region
+    becoming background, which no later check would notice.
+
+    A ``cell`` dimension rather than one cube per cell, because the ladder is
+    reported across, not chosen from: a statistic that has to open five files
+    to see five rungs tends to get computed at one.
+    """
+    cfg = load_config()
+    path = Path(path)
+    nt, nc = len(times), len(cells)
+    shape = (nt, nc, grid.WORKING_NLAT, grid.WORKING_NLON)
+
+    coords = _coords(times)
+    coords["cell"] = np.asarray(list(cells), dtype=object)
+    ds = xr.Dataset(
+        {_LABELS: (("time", "cell", "lat", "lon"),
+                   np.zeros(shape, dtype="int16"))},
+        coords=coords,
+        attrs=cube_attrs(product="W5 labels", detector=str(detector),
+                         detect_section_hash=str(detect_hash)),
+    )
+    ds[_LABELS].attrs.update(
+        long_name="connected-component label, undoubled, 1-based",
+        note=("0 is background.  Labels are per (frame, cell) and are "
+              "REASSIGNED every frame -- they carry no identity.  Identity "
+              "lives in the lineage graph; conflating the two is exactly the "
+              "mistake OUTLINE records about per-epoch EUV catalogues, whose "
+              "labels are connected-component indices reassigned every "
+              "epoch."),
+    )
+
+    t_chunk = int(cfg.storage["chunk"][0])
+    enc = {_LABELS: {"chunks": (t_chunk, 1, grid.WORKING_NLAT,
+                                grid.WORKING_NLON)}}
+    ds.to_zarr(path, mode="w" if overwrite else "w-", encoding=enc,
+               consolidated=False)
+    return path
+
+
+def open_label_root(path: str | Path):
+    """A writable zarr handle to reuse across frames.  See :func:`open_geometry_root`."""
+    import zarr
+    return zarr.open_group(str(path), mode="r+")
+
+
+def write_label_frame(path: str | Path, index: int, cell_index: int,
+                      labels: np.ndarray, root: Any = None) -> None:
+    """Write one frame's label map for one cell.  Safe to call concurrently."""
+    if labels.shape != (grid.WORKING_NLAT, grid.WORKING_NLON):
+        raise ValueError(f"labels shape {labels.shape} is not the working grid")
+    hi = int(labels.max()) if labels.size else 0
+    if hi > np.iinfo("int16").max:
+        raise ValueError(
+            f"frame {index} cell {cell_index} has {hi} objects, which does "
+            "not fit in int16; a wrapped label is a region turning into "
+            "background and nothing downstream would catch it")
+    if root is None:
+        root = open_label_root(path)
+    root[_LABELS][index, cell_index] = labels.astype("int16")

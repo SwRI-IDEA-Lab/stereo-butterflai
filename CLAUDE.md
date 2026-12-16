@@ -25,7 +25,8 @@ butterflai2. The scientific plan is [OUTLINE.md](OUTLINE.md) — **read §3
 | [docs/results/w0-scaffolding.md](docs/results/w0-scaffolding.md) | **the W0 results report**, with figures: what the scaffolding measured while being built |
 | [docs/results/w1-harvest-ingest.md](docs/results/w1-harvest-ingest.md) | **the W1 results report**: the mirror, the cube, and what the full archive turned out to contain |
 | [docs/results/w4-detection.md](docs/results/w4-detection.md) | **the W4 results report**: the catalogue, the wrap measurement, KMAS recall, and **§9, the gated upgrade and the PROMOTE verdict** |
-| [docs/notes/fragmentation.md](docs/notes/fragmentation.md) | **open question parked for W5**: half the recovered sunspot groups share an EUV object; what splitting them would cost, and why it is not a decision yet |
+| [docs/results/w5-tracking.md](docs/results/w5-tracking.md) | **the W5 results report**: the lineage graph, both identity policies, the drift profile, and **§6, why the pre-registered survival statistic is vacuous** |
+| [docs/notes/fragmentation.md](docs/notes/fragmentation.md) | **answered by W5**: blended envelopes merge/split ~2x as often and live 3 nodes against 9, and 72% resolve into separate promoted tracks. Still not a splitting rule -- that would be a pre-registration |
 | `research_notes/STEREO EUV active region tracking/` | what was measured first-hand during scoping |
 
 ## Setup
@@ -104,6 +105,27 @@ These are not style preferences. Each one has a defect behind it.
     the field per frame. The pre-registered **policy** transfers; the number
     does not (D17).
 
+15. **The measured rotation rate is an output and must never become a
+    predictor.** `track/rotation.py` may not import `track/drift.py`, and no
+    pipeline passes a measured rate into `predict_lon`. Fitting a law to the
+    data the longitude statistic is then computed on is the 2003 error (hard
+    rule 7); W5 makes the separation structural rather than promised, and
+    both `tests/test_track.py` and `verify_w5.py` check 14 parse the source
+    to prove it.
+16. **Never quote `survived_transit` as a result.** It is vacuous by
+    construction — a transit is *defined* as a far-side run inside one track,
+    so it reads 1.0000 under both policies and no data could change that
+    (D26, W5 report §6). The same caution covers `n_far_side_entries` and
+    `n_far_side_returns`: they bound the tracker's **continuity**, not a
+    region's survival. A real denominator needs
+    `preregistered.tracker.survival_definition` changed, which is a
+    pre-registration decision.
+17. **An empty label is not an object.** `detect.baseline.detect` numbers its
+    output 1..n with no gaps, but any path that **clips** a stored label map
+    instead of re-detecting it breaks that invariant. Anything enumerating
+    `1..max(label)` must skip labels with no pixels, or it creates nodes with
+    NaN centroids and zero area that track as themselves (D27).
+
 ## Layout
 
 ```
@@ -124,7 +146,11 @@ stereo_butterflai/
   detect/ baseline attributes qc adaptive                (W3 provisional, W4)
   catalog/schema.py          the detection table, validated ON WRITE   (W4)
   crosslink/ kmas_reference benchmark    KMAS recall; selects nothing  (W4)
-  track/ crosslink/ catalog/ stats/                                (W5..W9)
+  track/ rotation associate lineage tracks drift metrics             (W5)
+                             rotation.py must NEVER import drift.py: the
+                             measured rate is an output, never a predictor
+  catalog/track_schema.py    the track table, validated ON WRITE        (W5)
+  crosslink/ catalog/ stats/                                       (W6..W9)
                              W5 reads `_w4_common.tracking_catalogue()` --
                              the PI's choice, never a hard-coded filename
 pipelines/
@@ -169,6 +195,18 @@ pipelines/
   probe_fragmentation.py     would splitting blended regions help?  (diagnostic;
                              outside the hashed stage chain -- see
                              docs/notes/fragmentation.md)
+  build_label_cube.py        W5 stage 1: label maps, keyed on W4's hash (D23)
+  track_objects.py           W5 stage 2: association -> the lineage graph
+  build_tracks.py            W5 stage 3: tracks, under BOTH identity policies
+  measure_track_drift.py     W5 stage 4: drift -- an output, never fed back
+  measure_track_events.py    W5 stage 5: what the tracker's events are locked
+                             to, and the near-side-blinded control.  NOT a gate
+  score_lineage.py           W5 stage 6: AOGM/TRA, time reversal, decimation,
+                             and the fragmentation question answered
+  run_w5.sh                  the whole W5 chain, detachable
+  verify_w5.py               37 cross-checks against things W5 did not write
+  w5_report_numbers.py       every number in the W5 report
+  make_w5_figures.py         the W5 figure set t01-t09
   make_fixtures.py           synthetic fixture (--check verifies reproducibility)
   make_real_fixture.py       reduce downloaded FITS into the committed fixture
   make_kmas_fixture.py       extract the KMAS excerpt incl. its F2 defect
@@ -179,14 +217,96 @@ data/ output/                gitignored, on /d0
 
 ## Status
 
-**W0, W1, W2, W3, W3b and W4 are complete**, through stage 5 and the
-promotion. See the reports:
+**W0, W1, W2, W3, W3b, W4 and W5 are complete.** See the reports:
 [w0-scaffolding.md](docs/results/w0-scaffolding.md),
 [w1-harvest-ingest.md](docs/results/w1-harvest-ingest.md),
 [w2-geometry.md](docs/results/w2-geometry.md),
 [w3-photometric-conditioning.md](docs/results/w3-photometric-conditioning.md),
-[w3b-brightness-dependent-gate.md](docs/results/w3b-brightness-dependent-gate.md)
-and [w4-detection.md](docs/results/w4-detection.md).
+[w3b-brightness-dependent-gate.md](docs/results/w3b-brightness-dependent-gate.md),
+[w4-detection.md](docs/results/w4-detection.md)
+and [w5-tracking.md](docs/results/w5-tracking.md).
+
+> ### W5 tracked the Sun, and lineage -- not association -- is the work.
+>
+> **18 track sets, 1 094 615 nodes, 1 078 036 edges, 573 302 tracks.**
+> `verify_w5.py` **37 checks, 0 failed**; 312 tests pass. The label cube is
+> the detector *bitwise* (worst |label diff| **0** over 25 re-detected
+> (frame, cell) maps) and its counts match W4's own shards, so the primary
+> cell reproduces **59 013 objects, 24.1 per frame** and the promoted cell
+> **24 212, 9.9 per frame**.
+>
+> **Association is easy and the lineage is ambiguous, exactly as OUTLINE §4
+> said.** Only **4175 births and 4466 deaths** in 59 013 detections, median
+> identity-edge IoU **0.671** -- 93% of objects link both ways. But
+> **19 857 of 60 365 edges (32.89%) are merge, split or both**: hazard H3,
+> sized. That, not lost association, is why tracks are short.
+> `strict` gives **18 509** tracks (max 56.5 d), `dominant_parent` **9728**
+> (max **303.5 d**) -- a factor 1.9 in count and 5.4 in lifetime, which is
+> why both are reported and neither is a hidden assumption.
+>
+> **The rotation law barely matters, and that is a contribution.**
+> Consecutive-frame edges are **identical under all four laws**; only gap
+> edges move, by 3 in 60 365. With no longitude gap, identity is *observed,
+> not inferred*, so the 2025 review's warning about sensitivity to the
+> assumed rotation rate does not bite here.
+>
+> **The tracks reproduce a rotation profile nobody fitted to them** -- the
+> only external-truth check available with no ground truth. Shape
+> correlation **0.977 (howard) / 0.979 (snodgrass) / 0.967 (allen)** over 18
+> latitude bins. It does **not** discriminate between the laws and W5
+> publishes **no rotation rate**. The offset is partly instrumental: the
+> residual runs **-0.91 deg/day at mu 0.2-0.3 to +0.27 at mu 0.9-1.0**.
+>
+> ### THE PRE-REGISTERED SURVIVAL STATISTIC IS VACUOUS (D26). READ W5 §6.
+>
+> `survived_transit` is `n_far_side_transits > 0`, and a transit is
+> **defined** as a far-side run with near-side nodes on both sides *inside
+> one track*. It cannot exist unless identity already carried across it, so
+> the column reads **1.0000** under both policies and no data could change
+> it. **Never quote it as a result.** The failures it should count produce
+> no transit at all -- the track just ends.
+>
+> It is kept verbatim (the pre-registration names it; a measurement is not
+> deleted for being inconvenient), with `n_far_side_entries`,
+> `n_far_side_returns`, `ends_on_far_side` and `starts_on_far_side` beside
+> it. Continuity is **804 returns from 813 entries (0.9889)** -- but that
+> still conditions on the crossing having succeeded. **A real denominator
+> needs `preregistered.tracker.survival_definition` changed, which is a PI
+> decision, not an edit.** OUTLINE assigns the Headline A claim to W10.
+>
+> **The blinded control, by contrast, is a real measurement**: of the 53
+> tracks completing a far-side passage, **100% would be recorded as two or
+> more separate regions** from Earth alone (mean 2.09 identities). Over all
+> 11 375 tracks it is 1.018, because most never leave the near side --
+> **both are reported and neither may be quoted alone.**
+>
+> **W5's own H1 exposure, which nothing upstream looked at**: births are the
+> most observer-locked event, m = 3 share **14.92% at 1.61 sigma** against
+> all detections' 0.60% at 0.24. **It decides nothing** (`decides = False`)
+> -- the gate was scored on detection counts and is settled. A selection
+> effect for W9.
+>
+> **Scores**: fixture **TRA = 1.0000** (0 FP, 0 FN, 0 node splits); real
+> series tracked backwards **Jaccard 0.99935** (60 345 of 60 365 edges);
+> halving the cadence leaves ratio 0.5753.
+>
+> **Fragmentation is answered, both ways.** Blended envelopes merge/split
+> **~2x as often** (0.46/0.44 against 0.25/0.24) and live **3 nodes against
+> 9**; **72.17%** of blended baseline objects resolve into >= 2 separate
+> promoted tracks. **It selects nothing**, and lifetimes are NOT compared
+> (D6 sits on that axis).
+>
+> **Two W5 defects found and fixed**: **D27** a *clipped* label map breaks
+> `detect`'s contiguous numbering and made phantom NaN nodes -- the blinded
+> control read 25 identities per region before the fix and 2 after;
+> **D28** inverse-variance weighting by a formal OLS error on 3-point fits
+> manufactures false precision (neighbouring bins +1.249 and -1.937 deg/day
+> at +/-0.010). The profile quotes the **median**.
+>
+> **For W6**: `allen` and `howard` differ by **0.114 deg/day at the equator**
+> and 0.008 by |lat| 30, so sunspot-vs-plage is separable only near the
+> equator -- and the mu systematic above is **ten times that separation**.
+> Remove it first. And `allen` is **not** a sunspot law (D24).
 
 > ### W4 built the catalogue, and the W3b gate applies to it -- measured.
 >
@@ -470,6 +590,10 @@ python pipelines/verify_w3.py                # epsilon and the gate, cross-check
 python pipelines/verify_w3b.py               # the brightness-dependent eps, cross-checked
 python pipelines/w3_report_numbers.py        # every number in both W3 reports
 python pipelines/verify_w4.py                # 50 cross-checks incl. the W3b gate transfer
+python pipelines/verify_w5.py                # 37 cross-checks on the lineage and the drift
+python pipelines/w5_report_numbers.py        # every number in the W5 report
+bash   pipelines/run_w5.sh --detach          # the whole W5 chain, survives a disconnect
+bash   pipelines/run_w5.sh --status          # from any later shell, any day
 bash   pipelines/run_w4.sh --promote --detach   # rebuild the promoted catalogue
 python pipelines/w4_report_numbers.py        # every number in the W4 report
 pytest -q

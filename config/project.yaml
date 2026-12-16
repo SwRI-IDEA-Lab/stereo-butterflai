@@ -556,6 +556,92 @@ preregistered:
     reason:         completeness
     revokes_promotion: false
 
+  # ------------------------------------------------- W5 THE TRACKER ITSELF
+  # HOW to track.  PRE-REGISTERED BEFORE pipelines/track_objects.py IS FIRST
+  # RUN, same discipline as W3's gate, W3b's second_attempt and W4's detection
+  # block: the config hash in each W5 manifest is the evidence that none of
+  # this was chosen after seeing a track.
+  #
+  # Deliberately NOT folded into `tracking:` above.  That block records the
+  # PI's choice of WHICH catalogue, decided on completeness.  This one records
+  # the RULE.  Conventions section 9 is the precedent -- each decision gets its
+  # own constant, so re-deciding one restamps only what depends on it, and
+  # neither can be read as overturning the other.
+  tracker:
+    # ---- association ----
+    # Mutual maximum overlap: parent p and child c are matched only if c is
+    # p's largest overlap AND p is c's largest.  DeForest et al. (2007) is the
+    # canonical solar association rule, and its own authors warn that lifetimes
+    # from such tracking "should be considered weak" and depend strongly on the
+    # code -- which is exactly why the GRAPH is the product and both identity
+    # policies below are reported off it.
+    rule:             mutual_max_overlap
+    # Overlap is measured in cos(lat)-weighted deg^2, NEVER in pixel count.  A
+    # working cell at |lat| 50 covers 0.64 of an equatorial one, so a pixel
+    # count would quietly weight high-latitude regions down by a third -- on
+    # the very axis (latitude) the drift measurement is reported against.
+    overlap_measure:  cos_lat_area_deg2
+
+    # ---- prediction (hard rule 7) ----
+    # In the Carrington frame a region drifts ONLY by differential rotation:
+    # +0.142 deg/day at the equator under `howard`, -0.502 at |lat| 30, -1.046
+    # at |lat| 40.  Over one 12 h step that is at most 0.52 deg -- about ONE
+    # 0.4 deg working pixel -- so frame-to-frame association needs no
+    # prediction at all.  The law is a prediction term for GAP CLOSING and for
+    # nothing else, and it is never fitted to these data.
+    predict_for:      gap_closing_only
+    rotation_law:     howard          # == reference_rotation; PREDICTION ONLY
+
+    # ---- gaps ----
+    # An object can drop below a relative threshold for one frame and return,
+    # and the three one-observer frames blank a whole longitude wedge BY
+    # DESIGN, so a zero-gap tracker would read a masked wedge as a population
+    # of deaths.  Two frames is 24 h.  Every track statistic is reported across
+    # the whole ladder, so the horizon is a visible choice and not a hidden one.
+    max_gap_frames:   2
+    gap_ladder:       [0, 1, 2, 4, 6]
+
+    # ---- events ----
+    # A parent contributing less than this share of a child's area is not a
+    # merge partner, it is a grazing contact.  NOT swept: this one value is
+    # used throughout.  It does not need sweeping, because the edge table
+    # stores the MEASUREMENTS (inter_deg2, both overlap fractions, IoU) and
+    # `kind` is a pure function of those and this constant -- so any other
+    # threshold can be applied to the stored graph without re-associating
+    # anything.  Changing the VALUE here is a pre-registration, not an edit.
+    merge_split_min_fraction: 0.20
+
+    # ---- identity (hazard H3, the dominant failure mode of every EUV
+    #      detector) ----
+    # `strict` terminates identity at every merge and split -- the canonical
+    # solar rule, and the conservative one.  `dominant_parent` continues the
+    # area-weighted largest parent with the event flagged.  BOTH are computed
+    # as deterministic reductions over the ONE stored lineage graph, so the
+    # policy is a REPORTED COVARIATE and not a hidden assumption.  Headline A
+    # must be quotable under both.
+    identity_policy:    strict
+    identity_alternate: dominant_parent
+
+    # ---- the far side ----
+    # |lon - L0| <= 90 deg, the same near-side definition W4's KMAS benchmark
+    # uses.  L0 comes from grid.L0 and W2's ephemeris, NEVER from
+    # grid.L0_closed_form, whose error is a ~1.4 deg ANNUAL oscillation (D9) --
+    # and an annual systematic in longitude is what Headline B cannot absorb.
+    near_side_half_angle_deg: 90.0
+    survival_definition: same_track_id_before_and_after_a_far_side_transit
+
+    # ---- drift: an OUTPUT, never an input ----
+    # W5 fits each track's own dlon/dt and reports drift against latitude.  It
+    # is NEVER fed back into prediction: fitting a rotation law to the data the
+    # longitude statistic is then computed on is the 2003 error (hard rule 7).
+    # Enforced structurally, not by promise -- track/rotation.py may not import
+    # track/drift.py, and verify_w5.py reads the source to check it.
+    drift:            measured_and_reported_never_fed_back
+    # Fitted on strict-policy tracks: those contain no internal merge or split,
+    # so no centroid teleport from an envelope absorbing a neighbour enters the
+    # fit.  dominant_parent is run beside it as sensitivity.
+    drift_policy:     strict
+
 # ----------------------------------------------------------------------- W4
 # Detection.  Everything a W4 stage READS but that is not a pre-registered
 # claim lives here; the claims live under preregistered.detection below.
