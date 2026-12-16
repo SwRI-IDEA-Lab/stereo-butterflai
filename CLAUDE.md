@@ -310,6 +310,9 @@ and [w6-crosslink.md](docs/results/w6-crosslink.md).
 > [docs/notes/splitting_signals.md](docs/notes/splitting_signals.md).
 > **3160 blended pair-epochs, 1199 pair-runs, 29 928 control rows**, over the
 > product set and the promoted set as a partial answer key.
+> `verify_pngs.py` **15 checks, 0 failed** over the complete 15 536-file PNG
+> mirror; **387 tests pass**; `verify_w4.py` 50/0, `verify_w5.py` 37/0 and
+> `verify_w6.py` 41/0 still pass -- the probe staled nothing.
 >
 > **Arm A (spatial topology) separates; Arms B and C do not.** Against the
 > different-envelope control matched on separation and mu, the saddle depth
@@ -329,16 +332,39 @@ and [w6-crosslink.md](docs/results/w6-crosslink.md).
 > number without it.
 >
 > **The PNG path reproduces the FITS at 304, so Arm D is readable -- and Arm
-> D is a clean negative.** Gate **Spearman 0.9122** on the saddle percentile
-> (pre-stated floor 0.60) and **0.8582** agreement on which core is brighter
-> (floor 0.80), n = 282 over 195 PNG frames: **PASS**. D5 blocks
-> *calibration*, not *inversion*. Paired over 182 pairs measured in all
-> three channels, the depth moves **+0.19 percentile points at 195 A
-> (p = 0.084)** and **-0.20 at 284 A (p = 0.040, the WRONG direction)**;
-> 284 is shallower than 195 at p ~ 1e-9, so the hottest channel is the least
-> useful of the three. **A coronal channel beats 304 by > 5 points for
-> 12.6% of pairs** -- a minority worth a follow-up, nothing at the median.
-> Conditioned on the phase-1 mirror, ~23% of a 6-hourly grid.
+> D is a clean negative.** On the **COMPLETE mirror, 15 536 files / 8.3 GB**:
+> gate **Spearman 0.9316** on the saddle percentile (pre-stated floor 0.60)
+> and **0.8316** agreement on which core is brighter (floor 0.80), n = 285
+> over 335 PNG frames: **PASS**. D5 blocks *calibration*, not *inversion*.
+> Paired over **401** pairs measured in all three channels, the depth moves
+> **+0.32 percentile points at 195 A (p = 0.021)** and **-0.20 at 284 A
+> (p = 0.0011, the WRONG direction)**; 284 is shallower than 195 at
+> p ~ 1e-20, so the hottest channel is the least useful of the three. **A
+> coronal channel beats 304 by > 5 points for 11.7% of pairs** -- a minority
+> worth a follow-up, nothing at the median.
+>
+> **Phase 1 (23% of the grid) and the full mirror agree, and that is the
+> point of having run both.** No verdict moved and no sign flipped; every
+> channel effect kept its size and direction while its p-value fell, which
+> is a negligible effect measured more precisely, not a result waiting for
+> data. The gate's n barely grew (282 -> 285) though its PNG frames did
+> (195 -> 335): **the 06 and 18 UT frames have NO FITS counterpart**, so half
+> this product is unpairable by construction. Core-order agreement fell
+> 0.8582 -> 0.8316 against the 0.80 floor -- still a pass, and if a later
+> sample lands below it that is a finding about the two composites, never a
+> licence to lower the floor.
+>
+> **The 6-hourly mirror found observer gaps the 12-hourly FITS never
+> sampled.** Index 0 is NO COVERAGE: median 0.0002-0.0005 of the panel, but
+> **377 frames (2.43%) exceed 10%, up to 66.6%, over 165 distinct days**,
+> against **three** such frames in 2446 science FITS (D14/D15) -- only 4 of
+> the 377 land on one of them. 2013-11-13..17 holds 15 consecutive frames
+> near 0.309. **The two composites do not lose the same thing**: at
+> 2011-10-27 00 UT the FITS lost a 103 deg wedge and the NRL PNG shows 7.5%
+> at 195/304 and 0.013% at 284. It is a property of the NRL product, NOT
+> evidence about any FITS frame. `verify_pngs.py` checks the MEDIAN and
+> reports the tail as a finding: its first version asserted a maximum, failed
+> on a real 32% frame, and would have been "fixed" by loosening it.
 >
 > **171 A DOES NOT EXIST in this product, and the decision to add it was mine
 > to get wrong.** `EUV_synchronic/euvi_aia/` serves **195, 284, 304** only;

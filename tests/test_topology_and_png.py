@@ -457,3 +457,32 @@ def test_the_png_ledger_is_written_in_the_shape_read_ledger_READS():
     src = (PIPE / "harvest_pngs.py").read_text()
     assert '"path": res["name"]' in src and '"ok": True' in src, \
         "harvest_pngs must write the fields read_ledger reads"
+
+
+def test_check_png_returns_two_values_by_default_and_three_when_asked():
+    """The decode is the expensive thing; it must be paid for once.
+
+    `verify_pngs` decodes the whole mirror, and the coverage table measures
+    the same frames.  Running them separately is 15 536 decodes twice, and
+    the second pass lived in a scratchpad script -- a number nobody could
+    reproduce from the repo.  `check_png` now hands its decoded frame back
+    on request.  The arity is pinned here because a caller that forgets the
+    flag would unpack a 3-tuple into two names and fail far from the cause.
+    """
+    import harvest_pngs as HP
+
+    missing = Path("/nonexistent/m360_20110101_000000_304.png")
+
+    two = HP.check_png(missing)
+    assert len(two) == 2 and two[0] is False
+
+    three = HP.check_png(missing, want_decoded=True)
+    assert len(three) == 3
+    assert three[0] is False and three[2] is None, \
+        "a failed decode has no frame to hand back"
+
+    src = (PIPE / "verify_pngs.py").read_text()
+    assert "want_decoded=True" in src, \
+        "verify_pngs must reuse the decode it already paid for"
+    assert "not a.sample" in src, \
+        "a SAMPLED pass must not overwrite the whole-mirror coverage table"

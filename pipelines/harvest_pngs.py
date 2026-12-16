@@ -165,25 +165,33 @@ def phase_windows(idx: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-def check_png(path: Path) -> tuple[bool, str]:
+def check_png(path: Path, want_decoded: bool = False):
     """Completeness, for a product with no fixed size.
 
     Not "the file is non-empty" and not "PIL opened it": the panel must be
     FOUND, at the rows and columns the panel occupies, because a truncated
     PNG can still decode to a short image and a short image would silently
     become a short map.
+
+    With `want_decoded`, returns the decoded frame as a third value (None on
+    failure) so a caller that is already paying for the decode can measure
+    the frame rather than decode it a second time: a full-mirror coverage
+    scan and a full-mirror verification are the same 15 536 decodes.
     """
+    def out(ok, why, dec=None):
+        return (ok, why, dec) if want_decoded else (ok, why)
+
     try:
         dec = png_map.decode(path)
     except Exception as e:                                # noqa: BLE001
-        return False, f"{type(e).__name__}: {e}"
+        return out(False, f"{type(e).__name__}: {e}")
     r0, r1, c0, c1 = png_markers.PANEL
     want = (r1 - r0, c1 - c0)
     if dec.index.shape != want:
-        return False, f"panel {dec.index.shape} != {want}"
+        return out(False, f"panel {dec.index.shape} != {want}", dec)
     if dec.n_levels < 64:
-        return False, f"only {dec.n_levels} palette levels"
-    return True, ""
+        return out(False, f"only {dec.n_levels} palette levels", dec)
+    return out(True, "", dec)
 
 
 def _fetch(rows: pd.DataFrame, run: runner.Runner, ledger: Path,

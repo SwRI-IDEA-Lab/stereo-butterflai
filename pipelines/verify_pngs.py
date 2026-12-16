@@ -29,7 +29,8 @@ from stereo_butterflai.io import png_map                              # noqa: E4
 from stereo_butterflai.provenance import file_sha256                  # noqa: E402
 
 from _w3_common import science_frames                                 # noqa: E402
-from _w6b_common import png_channel_mk, png_channels, png_dir         # noqa: E402
+from _w6b_common import (png_channel_mk, png_channels, png_dir,      # noqa: E402
+                         probe_dir)
 
 import harvest_pngs as HP                                             # noqa: E402
 
@@ -86,11 +87,21 @@ def main() -> int:
         if a.sample:
             files = files[::max(1, len(files) // a.sample)][:a.sample]
         for p in files:
-            ok, why = HP.check_png(p)
+            ok, why, dec = HP.check_png(p, want_decoded=True)
             if not ok:
                 bad.append((p.name, why))
-            rows.append({"name": p.name, "wavelength": w,
-                         "bytes": p.stat().st_size, "ok": ok})
+            r = {"name": p.name, "wavelength": w,
+                 "bytes": p.stat().st_size, "ok": ok}
+            if dec is not None:
+                # Measured here because the decode is already paid for.
+                # A separate coverage scan would be the same 15 536 decodes
+                # a second time, and a number produced by a script that is
+                # not in the repo is a number nobody can reproduce.
+                r.update(t_obs=png_map.parse_png_name(p.name)["t_obs"],
+                         frac_no_coverage=dec.frac_no_coverage,
+                         frac_annotation=dec.frac_annotation,
+                         n_levels=dec.n_levels)
+            rows.append(r)
     check("0 bad", not bad,
           f"{len(rows)} checked{' (SAMPLED, not the whole mirror)' if a.sample else ''}"
           f", {len(bad)} bad" + ("" if not bad else f"; first: {bad[0]}"))
@@ -136,9 +147,41 @@ def main() -> int:
               min(levels) >= 64, f"levels {min(levels)}-{max(levels)}")
         check("annotation is a small fraction of the panel",
               max(ann) < 0.05, f"max {max(ann):.4f}")
-        check("no-coverage is a small fraction (index 0 is a SENTINEL, "
-              "not darkness)",
-              max(nocov) < 0.20, f"max {max(nocov):.4f}")
+        # NOT "no-coverage is always small".  It is small on almost every
+        # frame and LARGE on a handful, and the handful is the point: those
+        # are epochs the compositor had one observer for.  The first version
+        # asserted max < 0.20 and failed on a real 32% frame -- a guard that
+        # would have been "fixed" by loosening it, and the finding lost.
+        med = float(np.median(nocov))
+        check("no-coverage is small on a typical frame (index 0 is a "
+              "SENTINEL, not darkness)",
+              med < 0.01, f"median {med:.5f}, max {max(nocov):.4f}")
+    # The coverage table is written only by a WHOLE-mirror pass: a sampled
+    # one would under-report the tail, which is the only part worth reading.
+    cov_p = probe_dir() / "png_coverage.parquet"
+    if "frac_no_coverage" in rec.columns and not a.sample:
+        cov = rec.dropna(subset=["frac_no_coverage"])[
+            ["name", "wavelength", "t_obs", "frac_no_coverage",
+             "frac_annotation", "n_levels"]]
+        cov.to_parquet(cov_p, index=False)
+    if cov_p.exists():
+        cov = pd.read_parquet(cov_p)
+        big = cov[cov.frac_no_coverage > 0.10]
+        # Round to the day: the FITS frame and the PNG frame of the same
+        # outage are minutes apart at best and hours apart at worst, and
+        # `.round` on a datetime SERIES is a no-op that warns -- it has to be
+        # `.dt.round`, or every epoch silently fails to match.
+        sci_oo = set(pd.to_datetime(
+            science_frames().loc[lambda d: d.one_observer.astype(bool),
+                                 "t_obs"]).dt.floor("1D"))
+        matched = sum(1 for t in pd.to_datetime(big.t_obs).dt.floor("1D")
+                      if t in sci_oo)
+        check("the 6-hourly PNGs reveal large-gap epochs the 12-hourly FITS "
+              "never sampled",
+              len(big) > 0 and matched < len(big),
+              f"{len(big)} of {len(cov)} frames exceed 10% no-coverage "
+              f"({100.0 * len(big) / len(cov):.2f}%); only {matched} fall on "
+              "a FITS frame already flagged one-observer (D14/D15)")
 
     print("\n5. the burned-in sub-observer markers against SPICE")
     try:

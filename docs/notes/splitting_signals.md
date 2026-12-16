@@ -234,19 +234,28 @@ earlier reading of the product page said the page named 304/171/195/284; it
 did not. The sequence therefore has **two coronal points** — 1.4 MK and
 1.8 MK — against chromospheric 0.08 MK, and no 1.0 MK rung between them.
 
-**The gate passed.** 304 is the only channel with both a PNG and a FITS, so
-Arm A's statistics were run down both paths on the same blended pairs. This
-tests two things at once: whether the palette inversion recovers the
-intensity order, and whether the 6-hourly NRL composite and the 12-hourly JPL
-composite agree at all — they are **different products** and nothing
-guaranteed they would.
+**Coverage: this section is the full mirror.** Every number below is measured
+on the complete 6-hourly series — **5276 / 5160 / 5100** files at
+304 / 195 / 284, 2011-02-01 to 2014-08-18, **15 536 files and 8.3 GB**. A
+first pass was run on the phase-1 priority set (~23% of the grid) so the
+analysis could start while the bulk loaded; §7.3 records what moved between
+the two, because a number that changes when the sample grows is a different
+number, not a better one.
+
+### 7.1 The gate
+
+304 is the only channel with both a PNG and a FITS, so Arm A's statistics were
+run down both paths on the same blended pairs. This tests two things at once:
+whether the palette inversion recovers the intensity order, and whether the
+6-hourly NRL composite and the 12-hourly JPL composite agree at all — they are
+**different products** and nothing guaranteed they would.
 
 | | measured | gate |
 |---|---:|---|
-| Spearman, saddle percentile | **0.9122** | ≥ 0.60 |
-| Spearman, depth percentile | 0.9063 | reported, not gated |
-| agree on which core is brighter | **0.8582** | ≥ 0.80 |
-| paired measurements | 282, over 195 PNG frames | ≥ 30 |
+| Spearman, saddle percentile | **0.9316** | ≥ 0.60 |
+| Spearman, depth percentile | 0.9292 | reported, not gated |
+| agree on which core is brighter | **0.8316** | ≥ 0.80 |
+| paired measurements | 285, over 335 PNG frames | ≥ 30 |
 
 **PASS**, on the pre-stated thresholds, with the gate's criteria written into
 the module before it was run. The 8-bit byte-scaled PNG recovers the 304
@@ -254,55 +263,110 @@ saddle ranking from the calibrated FITS, which is what D5's missing
 `scc_bytscl.pro` had been taken to block — it blocks *calibration*, not
 *inversion*.
 
-**And the hotter channels do not separate what 304 blends.** The sequence
-was run on a sample stratified by the 304 saddle depth — evenly across its
-range, not from one end, so this is coverage and not a selection on the
-answer. 797 rows survive the PNG coverage, **182 pairs measured in all three
-channels**, which is the paired comparison below.
+The paired count barely grew with the mirror (282 → 285) even though the PNG
+frames behind it did (195 → 335). That is the |Δt| ≤ 3 h requirement biting,
+not a shortage of PNGs: **the 06 and 18 UT frames have no FITS counterpart at
+all**, so doubling the cadence adds frames that the gate structurally cannot
+use. Half of this product is unpairable by construction.
+
+### 7.2 The hotter channels do not separate what 304 blends
+
+The sequence was run on a sample stratified by the 304 saddle depth — evenly
+across its range, not from one end, so this is coverage and not a selection on
+the answer. 1743 rows, **401 pairs measured in all three channels**, which is
+the paired comparison below.
 
 | | median depth, percentile points | median saddle percentile |
 |---|---:|---:|
-| 304 Å (0.08 MK) | 4.33 | 95.46 |
-| 195 Å (1.40 MK) | **5.36** | 94.10 |
-| 284 Å (1.80 MK) | 4.37 | 94.72 |
+| 304 Å (0.08 MK) | 4.33 | 95.55 |
+| 195 Å (1.40 MK) | **5.40** | 94.15 |
+| 284 Å (1.80 MK) | 4.22 | 94.96 |
 
-Paired, on the same 182 pairs:
+Paired, on the same 401 pairs:
 
 | | median Δ depth | fraction deeper | Wilcoxon p |
 |---|---:|---:|---:|
-| 195 − 304 | **+0.19** pct pts | 0.555 | 0.084 |
-| 284 − 304 | **−0.20** pct pts | 0.473 | 0.040 |
-| 284 − 195 | −0.77 pct pts | 0.319 | 4.4 × 10⁻¹⁰ |
+| 195 − 304 | **+0.32** pct pts | 0.561 | 0.021 |
+| 284 − 304 | **−0.20** pct pts | 0.466 | 0.0011 |
+| 284 − 195 | −0.67 pct pts | 0.312 | 7.5 × 10⁻²⁰ |
 
-**At the population level the temperature sequence buys nothing.** 195 Å is
-very slightly deeper than 304 and does not clear p = 0.05; 284 Å is very
-slightly *shallower* and marginally does, in the wrong direction. The one
-comparison that is unambiguous is between the two coronal channels — 284 is
-shallower than 195 at p ≈ 10⁻⁹ — and it says the hottest channel is the
-least useful of the three, not the most. The channels also largely agree
-with 304 on which pairs are separable (Spearman 0.65 for 195, 0.70 for 284),
-so they are carrying much the same structural information rather than new
-information.
+**At the population level the temperature sequence buys nothing.** 195 Å is a
+third of a percentile point deeper than 304; 284 Å is a fifth of a point
+*shallower*. Both now clear p = 0.05, and that is what 2.2× the pairs does to
+an effect of fixed, negligible size — the p-values moved and the effect sizes
+did not. Set them beside Arm A's 5.03 against 26.64 percentile points and the
+comparison makes itself. The one unambiguous result is between the two coronal
+channels — 284 is shallower than 195 at p ≈ 10⁻²⁰ — and it says the hottest
+channel is the least useful of the three, not the most. The channels also
+largely agree with 304 on which pairs are separable (Spearman 0.73 for 195,
+0.74 for 284), so they carry much the same structural information rather than
+new information.
 
 **One caveat in the other direction, and it is the interesting one.** For
-**12.6%** of pairs, the better of the two coronal channels beats 304 by more
+**11.7%** of pairs, the better of the two coronal channels beats 304 by more
 than 5 percentile points. So a hot channel helps a minority of blends
-substantially while helping the median blend not at all. Whether that
-minority is a physically distinct class — two separate coronal loop systems
-under one chromospheric envelope — or the tail of a noise distribution is
-**not answered here**, and it is the question a follow-up would ask.
+substantially while helping the median blend not at all. Whether that minority
+is a physically distinct class — two separate coronal loop systems under one
+chromospheric envelope — or the tail of a noise distribution is **not answered
+here**, and it is the question a follow-up would ask.
 
-**Coverage.** These numbers are conditioned on the phase-1 mirror: **1201 /
-1165 / 1153** files at 304 / 195 / 284, 2011-02-24 to 2014-08-08, about
-**23% of a 6-hourly grid** over the window. Phase 2 extends that to the whole
-series and the tables carry their own coverage, so a re-run states what
-changed rather than quietly improving.
+### 7.3 What changed when the mirror finished
 
+The first pass ran on 23% of the grid. Recording the move is the point of
+having run it twice:
 
+| | phase-1 (23%) | full mirror | |
+|---|---:|---:|---|
+| gate ρ, saddle percentile | 0.9122 | 0.9316 | PASS both |
+| gate, core-order agreement | 0.8582 | 0.8316 | PASS both, nearer the 0.80 floor |
+| gate n | 282 | 285 | the 06/18 UT frames cannot pair |
+| pairs in all three channels | 182 | 401 | |
+| 195 − 304, median Δ | +0.19 | +0.32 | p 0.084 → 0.021 |
+| 284 − 304, median Δ | −0.20 | −0.20 | p 0.040 → 0.0011 |
+| coronal beats 304 by > 5 pts | 12.6% | 11.7% | |
+
+**No verdict moved and no sign flipped.** The gate passes on both samples;
+every channel effect keeps its size and its direction while its p-value
+falls, which is the signature of a real but negligible effect measured more
+precisely — not of a result that was waiting for more data. The one number
+worth watching is the core-order agreement, which fell from 0.8582 to 0.8316
+against a floor of 0.80: the gate still passes, but a future re-run on a
+different sample could land below it, and that would be a finding about the
+two composites, not a licence to lower the floor.
 
 **Only rank statistics cross, and no physical depth is quoted for 195 or 284
 under any framing.** An 8-bit product byte-scaled per frame preserves the
 order of intensities and nothing about their spacing.
+
+### 7.4 The 6-hourly mirror found observer gaps the FITS never sampled
+
+Decoding all 15 536 frames and measuring palette index 0 — **no coverage, not
+darkness** — gives a median of 0.00016 / 0.00048 / 0.00027 of the panel at
+195 / 284 / 304. But **377 frames (2.43%) exceed 10%**, up to **66.6%**, over
+**165 distinct days** spread across the whole series. W1 and W2 found
+**three** such frames in 2446 science FITS (D14, D15); only **4** of these 377
+rows, on 2 of those 3 days, correspond to one of them.
+
+The end of 2012 and mid-November 2013 each hold **multi-day runs** above 20%
+in all three channels at every 6-hourly epoch — 2013-11-13 to 2013-11-17 is
+15 consecutive frames near 0.309, and 2012-12-20 to 2012-12-22 is 12 near
+0.209. A long single-observer stretch is a normal condition of this instrument
+set, and it is invisible at a 12-hourly cadence sampled from a different
+compositor.
+
+**The two composites do not lose the same thing.** At 2011-10-27 00 UT, where
+the FITS lost a 103° wedge (D15, ≈ 29% of longitude), the NRL PNG shows
+**7.5%** at 195 and 304 and **0.013%** at 284 — the same epoch, three
+different answers. At 2013-03-11 12 UT, where the FITS reads `nan_frac`
+0.385, the PNGs read 0.48 / 0.17 / 0.16 at 195 / 304 / 284. So these numbers
+are a property of the **NRL 6-hourly composite**, not evidence about any FITS
+frame, and the FITS cube's own coverage still comes from `_mask_low`.
+
+Anything reading these PNGs must apply D15's rule rather than a brightness
+test: index 0 is a sentinel. `verify_pngs.py` checks the **median** and
+reports the tail as a finding, because the first version of that check
+asserted a maximum and failed on a real 32% frame — a guard that would have
+been "fixed" by loosening it, with the finding lost.
 
 ---
 
@@ -316,9 +380,9 @@ same quantity in quiet-Sun units). Time dependence at 12 hours does not
 separate these pairs (0.21 σ against its own shuffle null). Differential
 motion does not clear its own scatter in three runs out of four at the spans
 available. And the hotter channels, which were the most plausible of the
-four *a priori*, buy **+0.19 percentile points at 195 Å (p = 0.08) and
-−0.20 at 284 Å** — nothing at the median, and more than 5 points for 12.6%
-of pairs.
+four *a priori*, buy **+0.32 percentile points at 195 Å and −0.20 at
+284 Å**, measured on the complete mirror — nothing at the median, and more
+than 5 points for 11.7% of pairs.
 
 The negative results are worth as much as the positive one here, because
 each was a plausible route and each is now priced: a splitting rule does not
@@ -349,7 +413,7 @@ never to the data.
 - Would Arm C work on the **long** runs rather than the median ones? A
   5-day span cannot resolve 0.1 deg/day; a 12-day one can. The runs are in
   `pairs_kinematic.parquet` with their spans.
-- What is the **12.6%** of pairs for which a coronal channel beats 304 by
+- What is the **11.7%** of pairs for which a coronal channel beats 304 by
   more than 5 percentile points? Two separate loop systems under one
   chromospheric envelope would look exactly like that, and so would noise.
 - Does the 6-hour PNG cadence reveal asynchrony that 12 hours misses? The
@@ -371,8 +435,16 @@ python pipelines/harvest_pngs.py --status
 python pipelines/probe_splitting_channels.py           # the gate, then Arm D
 python pipelines/harvest_pngs.py --phase 2 --detach    # the rest of the mirror
 python pipelines/verify_pngs.py                        # must report 0 bad
+                                                       # also writes
+                                                       # png_coverage.parquet
 python pipelines/make_splitting_figures.py             # s01-s07, light and dark
 ```
+
+As published: `verify_pngs.py` **15 checks, 0 failed** over the complete
+15 536-file mirror; **387 tests pass**; and `verify_w4.py` 50/0,
+`verify_w5.py` 37/0 and `verify_w6.py` 41/0 still pass, with
+`config/project.yaml` untouched — the probe registers nothing, so no section
+hash moved and no upstream product went stale.
 
 Figures: [`s01`](../results/figures/w6b/s01_depth_vs_control_light.png)
 depth against its matched control with the separation overlap beneath ·
