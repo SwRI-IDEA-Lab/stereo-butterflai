@@ -21,11 +21,13 @@ butterflai2. The scientific plan is [OUTLINE.md](OUTLINE.md) — **read §3
 |---|---|
 | [OUTLINE.md](OUTLINE.md) | the science, the twelve workstreams W0–W11, and the kill criterion |
 | [docs/conventions.md](docs/conventions.md) | **normative.** Coordinates, formats, pre-registration, machine limits |
-| [docs/known_dirt.md](docs/known_dirt.md) | D1–D25: every defect that can silently corrupt a result, and its guard |
+| [docs/known_dirt.md](docs/known_dirt.md) | D1–D30: every defect that can silently corrupt a result, and its guard |
 | [docs/results/w0-scaffolding.md](docs/results/w0-scaffolding.md) | **the W0 results report**, with figures: what the scaffolding measured while being built |
 | [docs/results/w1-harvest-ingest.md](docs/results/w1-harvest-ingest.md) | **the W1 results report**: the mirror, the cube, and what the full archive turned out to contain |
 | [docs/results/w4-detection.md](docs/results/w4-detection.md) | **the W4 results report**: the catalogue, the wrap measurement, KMAS recall, and **§9, the gated upgrade and the PROMOTE verdict** |
 | [docs/results/w5-tracking.md](docs/results/w5-tracking.md) | **the W5 results report**: the lineage graph, both identity policies, the drift profile, and **§6, why the pre-registered survival statistic is vacuous** |
+| [docs/results/w6-crosslink.md](docs/results/w6-crosslink.md) | **the W6 results report**: the KMAS cross-link, the recurrence table, the score, and **§2, defect D29 and the corrected recall** |
+| [docs/plans/w6.md](docs/plans/w6.md) | the W6 plan, written before the code, with the PI's four decisions of 2026-12-16 |
 | [docs/notes/fragmentation.md](docs/notes/fragmentation.md) | **answered by W5**: blended envelopes merge/split ~2x as often and live 3 nodes against 9, and 72% resolve into separate promoted tracks. Still not a splitting rule -- that would be a pre-registration |
 | `research_notes/STEREO EUV active region tracking/` | what was measured first-hand during scoping |
 
@@ -125,6 +127,32 @@ These are not style preferences. Each one has a defect behind it.
     instead of re-detecting it breaks that invariant. Anything enumerating
     `1..max(label)` must skip labels with no pixels, or it creates nodes with
     NaN centroids and zero area that track as themselves (D27).
+18. **A sentinel row is not a null.** A KMAS day with no sunspot groups is
+    written as a group at latitude 0, longitude 0, area 0, null id, timestamp
+    `00:00:00` -- a Carrington-FIXED point that sat in W4's recall
+    denominator 131 times (D29). Identify any "no data" marker by the
+    **conjunction** of its fields, show the conjunction is unique in the real
+    data, and keep the rows with a flag. Never delete at load.
+19. **W6 selects nothing, and the code refuses to.** `crosslink.may_select`
+    and `crosslink.score.may_select` are validated **false**. A detection
+    with no sunspot group is spotless plage; a low score is a low score. The
+    sunspot-likelihood score is a covariate -- a weight or a stratification
+    variable -- never a cut (hard rule 8, PI decision D4).
+20. **A recurrence link is not a survival statistic, and it is counted in
+    PAIRS.** It has D26's exact shape: a link exists only where identity
+    already carried, so the 5 asserted pairs say nothing about the regions
+    that did not come back -- 0.77% of matched groups is a **yield**, and a
+    survival denominator is not in that table at all.
+    `catalog/recurrence_schema.py` raises on a `survived` column, and
+    `recurrence.is_survival_statistic` is validated false. **Never quote the
+    clean table's ROW count**: 131 rows over 18 overlapping track sets is
+    **41** distinct pairs, and **5** at the product set.
+21. **Check what a significance estimator's bin value COUNTS before reusing
+    it.** `gate.gate_statistic`'s Poisson floor is the sd of a count. On a
+    mean probability it returned 0.015 sigma for a 7% modulation -- quietly,
+    in the reassuring direction (D30). Where the quantity is not a count,
+    significance comes from a shuffle null. The same rule extends hard rule
+    15: `track/rotation.py` may import neither `drift.py` nor `drift_mu.py`.
 
 ## Layout
 
@@ -150,9 +178,18 @@ stereo_butterflai/
                              rotation.py must NEVER import drift.py: the
                              measured rate is an output, never a predictor
   catalog/track_schema.py    the track table, validated ON WRITE        (W5)
-  crosslink/ catalog/ stats/                                       (W6..W9)
-                             W5 reads `_w4_common.tracking_catalogue()` --
-                             the PI's choice, never a hard-coded filename
+  crosslink/ kmas_repair link recurrence score leakage               (W6)
+                             kmas_repair reads KMAS TIMESTAMPS ONLY: our EUV
+                             continuity is the evidence for a recurrence, so
+                             it may not also decide which ids to split
+  track/drift_mu.py          the emission-angle systematic, removed      (W6)
+                             rotation.py must import NEITHER drift.py NOR
+                             drift_mu.py
+  catalog/recurrence_schema.py  the recurrence table, validated ON WRITE (W6)
+                             refuses a survival column outright (D26, D29)
+  catalog/ stats/                                                  (W7..W9)
+                             W5 and W6 read `_w4_common.tracking_catalogue()`
+                             -- the PI's choice, never a hard-coded filename
 pipelines/
   check_conventions.py       print every convention for eyeball check
   harvest_fits.py            W1 stage 1: mirror the archive (--detach/--status)
@@ -207,6 +244,22 @@ pipelines/
   verify_w5.py               37 cross-checks against things W5 did not write
   w5_report_numbers.py       every number in the W5 report
   make_w5_figures.py         the W5 figure set t01-t09
+  repair_kmas.py             W6 stage 1: D29 markers, the observing-day
+                             record, and the D6 id repair (KMAS time only)
+  crosslink_tracks.py        W6 stage 2: group-day -> label -> node -> track,
+                             by CONTAINMENT, for all 18 track sets
+  build_recurrence_table.py  W6 stage 3: the linkage table, both policies,
+                             purity as a column and `clean` as the product
+  fit_sunspot_score.py       W6 stage 4: the covariate, fitted out of sample
+                             by Carrington-rotation parity.  SELECTS NOTHING
+  test_score_leakage.py      W6 stage 5: OUTLINE 6(c)'s three mitigations.
+                             NOT A GATE -- every row carries decides = False
+  correct_drift_mu.py        W6 stage 6: the mu systematic removed, and the
+                             corrected profile.  Publishes NO rotation rate
+  run_w6.sh                  the whole W6 chain, detachable
+  verify_w6.py               41 cross-checks against things W6 did not write
+  w6_report_numbers.py       every number in the W6 report
+  make_w6_figures.py         the W6 figure set k01-k07
   make_fixtures.py           synthetic fixture (--check verifies reproducibility)
   make_real_fixture.py       reduce downloaded FITS into the committed fixture
   make_kmas_fixture.py       extract the KMAS excerpt incl. its F2 defect
@@ -217,14 +270,125 @@ data/ output/                gitignored, on /d0
 
 ## Status
 
-**W0, W1, W2, W3, W3b, W4 and W5 are complete.** See the reports:
+**W0, W1, W2, W3, W3b, W4, W5 and W6 are complete.** See the reports:
 [w0-scaffolding.md](docs/results/w0-scaffolding.md),
 [w1-harvest-ingest.md](docs/results/w1-harvest-ingest.md),
 [w2-geometry.md](docs/results/w2-geometry.md),
 [w3-photometric-conditioning.md](docs/results/w3-photometric-conditioning.md),
 [w3b-brightness-dependent-gate.md](docs/results/w3b-brightness-dependent-gate.md),
-[w4-detection.md](docs/results/w4-detection.md)
-and [w5-tracking.md](docs/results/w5-tracking.md).
+[w4-detection.md](docs/results/w4-detection.md),
+[w5-tracking.md](docs/results/w5-tracking.md)
+and [w6-crosslink.md](docs/results/w6-crosslink.md).
+
+> ### W6 cross-linked KMAS, and found a Carrington-FIXED phantom in W4's recall.
+>
+> **127 764 link rows over 18 track sets, 41 distinct recurrence assertions
+> of which 5 pairs survive at the product set, 28 237 scored tracks.**
+> `verify_w6.py` **39
+> checks, 0 failed**; **355 tests pass** (43 new). `verify_w4.py` 50/0 and
+> `verify_w5.py` 37/0 still pass -- W6 staled nothing, and the track hash is
+> still `e406c120`. The plan is [docs/plans/w6.md](docs/plans/w6.md); the
+> crosslink key is `29a7a838`.
+>
+> **DEFECT D29: a KMAS day with no groups is a group at the origin.**
+> Latitude 0, longitude 0, area 0, null id, timestamp exactly `00:00:00`.
+> (0,0) is a valid coordinate, so the NaN-position filter passed it, and
+> **131 phantom group-days sat in W4's recall denominator at Carrington
+> longitude 0 -- a Carrington-FIXED point**, in a project whose Headline B is
+> active longitudes. This is **D15's shape in a different file**.
+>
+> **W4's published recall is superseded**: baseline primary **0.9265 ->
+> 0.9434** (7235 -> 7104 group-days), promoted primary **0.5292 -> 0.5390**.
+> **These are estimator corrections and they move NO operating point.** The
+> gap behind the PI's choice of the baseline catalogue for W5 stands at
+> 0.9434 against 0.5390 -- the same argument. No cell moved, no verdict is
+> revised, and the W3b gate transfer is untouched.
+>
+> **The two recall paths agree to -0.000048.** W6 reads stored label maps,
+> W4 re-detects from the cube; 300 sampled links re-read from the cube, 0
+> disagree. Recall is flat in mu to the WINNING observer (0.8837-0.9579), and
+> blending reproduces at **46.79%** against W4's 0.4674 and W5's 46.74%.
+>
+> **D6 is repaired, on KMAS timestamps alone.** 1424 group_ids -> 1435
+> `kmas_uid`s, 11 split, 80 group-days (1.09%) flagged. `uses_euv` is
+> validated false and a test parses the module: EUV continuity is the
+> EVIDENCE for a recurrence, so it may not also decide which ids to split.
+> The constant is a **structural separator** -- the measured empty band runs
+> **8.00 d to 309.01 d** and 27.2753 d sits inside it for a physical reason.
+>
+> ### The recurrence product is 5 PAIRS, not 131. COUNT PAIRS, NOT ROWS.
+>
+> The clean table holds **131 ROWS over 18 track sets x 2 policies**, and
+> those sets are **18 overlapping views of the same Sun**, so that number is
+> not a count of anything physical. Deduplicated: **41 distinct group-pairs,
+> 64 distinct KMAS groups**. **At the product set
+> `baseline_1.9x15_parity_howard_g2`: `strict` 1 pair, `dominant_parent` 5
+> pairs (strict's is one of them), over 10 distinct sunspot groups**, every
+> one with far-side nodes between the sightings. As a fraction: **10 of 1435
+> groups in the window (0.70%), 10 of 1293 matched to an EUV object
+> (0.77%)**. **That is a YIELD, never a survival rate** -- the failures are
+> in no denominator here (D26).
+>
+> **The funnel, and the two policies fail for OPPOSITE reasons.** Of 1293
+> matched groups: `strict` has 880 tracks holding >= 2 groups but its tracks
+> are short (median ~1.5 d), so the two groups are almost always
+> *simultaneous* -- blending, not recurrence -- and exactly **1** pair is
+> ever a rotation apart. `dominant_parent` survives merges, reaches **2945**
+> pairs a rotation apart, and then **purity removes 99.8%** of them, because
+> those long tracks are complexes holding six or seven groups at once and a
+> seven-group complex asserts 21 pairs while meaning none of them.
+>
+> Purity is **concurrency** (most identities held at ONE epoch), a **column,
+> never a cut**, and `clean` (purity == 1) was named before the run. The
+> row-level distribution runs 1-8 with the bulk at 6-7. A looser
+> `purity_local` would publish **398 rows instead of 114** under
+> `dominant_parent` -- reported, **decides nothing**, and switching is a
+> re-registration and the PI's.
+>
+> ### THE RECURRENCE TABLE IS NOT A SURVIVAL STATISTIC (D26's shape again).
+>
+> A link exists only where identity ALREADY carried; the failures produce no
+> link, exactly as they produce no transit. `recurrence_schema.validate`
+> **raises** on a `survived` column, `is_survival_statistic` is validated
+> false, and a test asserts each. Headline A is still W10's.
+>
+> **The score separates -- and is substantially an EXPOSURE detector.**
+> `dominant_parent` 9728 tracks / 8.59% base rate, `strict` 18 509 / 13.64%,
+> **100% scored out of sample** by Carrington-rotation parity. Quintiles run
+> Q1 0.0024 -> Q5 **0.5003** (strict). But the largest standardised
+> coefficient under both policies is **`n_near_side_nodes`, +1.97 to +2.76**,
+> larger than any morphological term. **Quote the separation with that
+> caveat.** Calibration is within +/-0.02 except at mu < 0.2, where the score
+> **over-predicts by +0.057** (strict).
+>
+> **`strict` leaks the observer's geometry and mu conditioning makes it
+> WORSE.** m = 3 in observer-frame longitude: `dominant_parent` 3.52% raw ->
+> 4.10% residual, both **not significant**; `strict` 8.33% at **6.18 sigma**
+> -> **14.00% at 7.40 sigma**. For scale, W5's births are 14.92% and all
+> detections 0.60%. **It decides nothing** (`decides = False` on every row),
+> it is not a reason to prefer a policy, and it goes to W9 as a selection
+> effect.
+>
+> **DEFECT D30: a Poisson floor does not apply to a weighted mean.** It is
+> the sd of a COUNT; the bin value here is a mean probability of order 0.1,
+> so it returned **0.015 sigma for a 7% modulation** -- quietly, in the
+> reassuring direction. Significance now comes from a **within-rotation
+> shuffle null** and `sigma_poisson` is absent from the output.
+>
+> **The mu systematic is removed.** Residual **-0.9109 deg/day at mu 0.2-0.3
+> to +0.2679 at 0.9-1.0, swing 1.1820** (W5 measured ~1.2 its own way). A
+> per-mu **median** lookup, no functional form, D28 not repeated; a track in
+> an unmeasured bin keeps its raw drift and is flagged. The latitude profile
+> moves from **0.2363 to 0.0292 deg/day** median distance from `howard`,
+> eightfold, with no rotation law in the correction. **This is NOT a
+> rotation-rate measurement and W6 publishes none** (hard rules 7, 15).
+> `allen` is still **not** a sunspot law (D24). The sunspot-vs-plage
+> comparison itself waits for **W10** (PI decision Q4).
+>
+> **Open and recorded as open**: does `purity_local` become the rule
+> (131 -> 415 rows)? Is **5 pairs** at the product set a catalogue, or a
+> worked demonstration for the paper? Does the `strict` leakage change what
+> W9's null must preserve?
 
 > ### W5 tracked the Sun, and lineage -- not association -- is the work.
 >
@@ -576,6 +740,26 @@ so the gate result stays attributable; W3 measured a cubic fits 4× better), the
 1.6× / 4 deg² cell, per-observer conditioning (still D4: measured, not
 applied), and everything W3 left out.
 
+W6 delivered: the repaired KMAS reference and the observing-day record
+(`crosslink/kmas_repair.py`), the cross-link over all 18 track sets
+(`crosslink/link.py`), the recurrence table under both policies with purity as
+a column (`crosslink/recurrence.py` and `catalog/recurrence_schema.py`), the
+out-of-sample sunspot-likelihood score (`crosslink/score.py`), the three
+mandatory mitigations with a shuffle null (`crosslink/leakage.py`), the
+emission-angle correction (`track/drift_mu.py`), six detachable stages,
+`verify_w6.py` (**41 checks, 0 failed**), 43 new tests, the figure set
+`k01`-`k07`, and the two defects D29 and D30 above.
+
+Not done in W6, deliberately: the sunspot-versus-plage drift comparison (W10 —
+W6 removes the systematic that blocked it and publishes no rate); any survival
+claim (W10, and it needs `survival_definition` changed first); choosing which
+catalogue W9's longitude statistic runs on (still open, as W4 recorded it);
+adopting `purity_local` (reported at 398 against 114, decides nothing);
+resolving the `strict` leakage (measured at 14.00% / 7.4σ, carried to W9 as a
+selection effect, re-opens no gate); and re-publishing W4's report with the
+corrected recall — the corrections are stated in the W6 report, in the
+workstream that measured them.
+
 ## Verification
 
 ```bash
@@ -592,8 +776,12 @@ python pipelines/w3_report_numbers.py        # every number in both W3 reports
 python pipelines/verify_w4.py                # 50 cross-checks incl. the W3b gate transfer
 python pipelines/verify_w5.py                # 37 cross-checks on the lineage and the drift
 python pipelines/w5_report_numbers.py        # every number in the W5 report
+python pipelines/verify_w6.py                # 41 cross-checks on the cross-link and the score
+python pipelines/w6_report_numbers.py        # every number in the W6 report
 bash   pipelines/run_w5.sh --detach          # the whole W5 chain, survives a disconnect
 bash   pipelines/run_w5.sh --status          # from any later shell, any day
+bash   pipelines/run_w6.sh --detach          # the whole W6 chain, detachable
+bash   pipelines/run_w6.sh --status          # from any later shell, any day
 bash   pipelines/run_w4.sh --promote --detach   # rebuild the promoted catalogue
 python pipelines/w4_report_numbers.py        # every number in the W4 report
 pytest -q

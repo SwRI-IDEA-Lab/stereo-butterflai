@@ -642,6 +642,173 @@ preregistered:
     # fit.  dominant_parent is run beside it as sensitivity.
     drift_policy:     strict
 
+  # ------------------------------------------------- W6 THE CROSS-LINK
+  # PRE-REGISTERED BEFORE pipelines/repair_kmas.py IS FIRST RUN, same
+  # discipline as W3's gate, W3b's second_attempt, W4's detection block and
+  # W5's tracker: the config hash in each W6 manifest is the evidence that
+  # none of this was chosen after seeing an answer.
+  #
+  # ITS OWN BLOCK, AND ITS OWN KEY.  `CROSSLINK_SECTIONS` is
+  # `TRACK_SECTIONS` plus this leaf, so editing a cross-link rule restamps W6
+  # and NOTHING else -- not W5's 18 track sets, not W4's 2446 shards, not the
+  # gate verdict.  Conventions section 9 is the precedent.
+  #
+  # EVERYTHING HERE IS ADDITIVE.  W6 attaches columns and emits join tables.
+  # No row leaves the catalogue on the strength of a KMAS match or its
+  # absence (hard rule 8, PI decision D4).  `may_select` is validated false
+  # and `verify_w6.py` counts catalogue rows before and after.
+  crosslink:
+    decided:        2026-12-16
+
+    # ---- the match rule (OUTLINE section 6(a)) ----
+    # "Does the group fall INSIDE the object's footprint", not "are the
+    # centroids close".  EUV plage is systematically larger than its sunspot
+    # group, so a fixed radius is the wrong instrument; a bounding box is not
+    # a footprint; a nearest-object fallback would turn containment into
+    # proximity.  Identical to the rule W4's recall benchmark used, so the
+    # two cannot disagree about what a match is.
+    match_rule:        footprint_containment
+    match_window_h:    12.0          # one cadence step, to the NEAREST frame
+    may_select:        false
+
+    # Near-side-ness comes from grid.L0 and W2's ephemeris (hard rule 11),
+    # NEVER from KMAS's `dist_center`, which spans 0-177 and cannot be an
+    # on-disk angle.  Same constant the tracker uses, named here so a reader
+    # of this block does not have to go and find it.
+    near_side_half_angle_deg: 90.0
+    condition_on:      mu_to_winner
+
+    # ---- defect D6: a group_id reused for physically distinct groups ----
+    # KMAS reuses an id across physically distinct groups (the sibling repo's
+    # finding F2).  That defect sits EXACTLY on this project's axis, so
+    # OUTLINE requires it repaired or excluded before linkage, never after.
+    #
+    # THE REPAIR READS KMAS TIMESTAMPS ONLY.  EUV continuity is the EVIDENCE
+    # for a recurrence assertion, so it may not also be what decided which
+    # ids to split -- that would make the product circular.
+    #
+    # THE CONSTANT IS A STRUCTURAL SEPARATOR, NOT A TUNED CUT.  Measured over
+    # the science window before this block was committed: the largest gap
+    # inside a continuous observation run is 8.00 d and the smallest gap that
+    # is id reuse is 309.01 d, so ANY value in (8, 309) is the same
+    # classifier.  One Carrington rotation is chosen for a physical reason
+    # rather than a numerical one: KMAS, like Greenwich and Debrecen, mints a
+    # NEW id for a group that survives a far-side passage, so the same id
+    # cannot legitimately vanish for a whole rotation and return.
+    kmas_id_repair:
+      rule:            observation_gap
+      max_gap_days:    27.2753
+      uses_euv:        false
+      keep_flag:       id_reused
+
+    # ---- the observing-day record ----
+    # KMAS carries a row per CALENDAR day and does not distinguish "observed,
+    # no spots" from "not observed".  Without the distinction an absent group
+    # is indistinguishable from weather and every recurrence gap is
+    # mis-measured.  A no-group day is written as a single row of literal
+    # ZEROS -- lat 0.0, lon 0.0, area 0.0, null group_id, time 00:00:00 --
+    # which is a VALID heliographic coordinate, so a NaN test passes it.
+    # That is defect D15's shape in a different file; see D29.
+    observing_days:
+      no_group_marker: zero_row_at_origin
+      # All four must hold together before a row is called a no-group marker.
+      # Any one alone could be a real measurement.
+      marker_fields:   [lat_eq_0, lon_eq_0, area_eq_0, null_group_id]
+      marker_time_utc: "00:00:00"
+
+    # ---- the recurrence assertion (the standalone product) ----
+    # PI decision Q1, 2026-12-16.  Both identity policies, purity as a COLUMN
+    # and never a cut, and the PUBLISHED product is the `clean` subset named
+    # here BEFORE the run -- so restricting to it cannot be read as choosing
+    # the links that looked sensible afterwards.  The full table stays on
+    # disk, which is what makes the restriction auditable (the same argument
+    # that keeps 1.6x / 4 deg2 in the W4 catalogue with licensed = False).
+    recurrence:
+      policies:            [strict, dominant_parent]
+      min_rotations_apart: 1
+      purity_measure:      max_concurrent_uids
+      published_subset:    clean          # purity == 1
+      keep_full_table:     true
+      # A link inherits the tracker's merge/split policy, so every row ships
+      # with the lineage events it crossed and is reported across the ladder.
+      report_across_ladder: true
+      # NOT a survival rate.  A link exists only where identity ALREADY
+      # carried, which is defect D26's shape exactly.
+      is_survival_statistic: false
+
+    # ---- the sunspot-likelihood score (a COVARIATE, never a cut) ----
+    # PI decision Q3, 2026-12-16: per TRACK, positive if any near-side epoch
+    # of the track contains a KMAS group, with near-side exposure as a
+    # FEATURE so a briefly-visible track is not scored spotless merely for
+    # lack of chances.
+    #
+    # Out of sample by Carrington-rotation parity, NOT by a random row split:
+    # rows inside one track are not independent, so a random split leaks the
+    # answer across the fold boundary.  W3b's `split_sample` precedent, one
+    # workstream later and for the same reason.
+    score:
+      granularity:     track
+      label:           any_near_side_epoch_contains_a_kmas_group
+      model:           logistic_regression
+      split_sample:    carrington_rotation_parity
+      features:
+        - n_near_side_nodes        # exposure -- how many chances it had
+        - area_peak_deg2
+        - area_mean_deg2
+        - peak_contrast_mean
+        - mean_contrast_mean
+        - abs_lat_mean
+        - lifetime_days
+        - growth_rate_deg2_per_day
+        - compactness
+      # Reported in quintiles, which is how OUTLINE says W10 must use it:
+      # "repeat the measurement in score quintiles", never as a cut.
+      quintiles:       5
+      may_select:      false
+
+    # ---- the three mandatory mitigations (OUTLINE section 6(c)) ----
+    # The score can only be TRAINED where KMAS can see, and the near side
+    # rotates in Carrington longitude at exactly the Carrington rate --
+    # hazard H1's period.  As a covariate rather than a cut that is testable
+    # instead of silent, but it still has to be TESTED.
+    leakage:
+      # 1. conditioning is on emission angle to the WINNING observer.  A
+      #    far-side object at STEREO-A disk centre is seen under BETTER
+      #    geometry than a near-side object at Earth's limb; getting this
+      #    backwards is OUTLINE's named failure mode.
+      condition_on:      mu_to_winner
+      # 2. the near-limb near-side band, the closest available proxy for
+      #    far-side viewing conditions.
+      near_limb_mu_max:  0.5
+      # 3. after conditioning on mu, does the score still depend on
+      #    (longitude - L0)?  Scored with the SAME machinery as W3's gate so
+      #    the number is comparable to 0.60% (detections) and 14.92%
+      #    (births).
+      lon_bins:          36
+      mode:              3
+      # IT DECIDES NOTHING.  The pre-registered gate was stated on detection
+      # counts and its verdict is settled; re-scoring a different quantity
+      # against gate_max_sigma would be a second bite at a pre-registered
+      # criterion (conventions section 9).  A selection effect for W9.
+      decides:           false
+
+    # ---- the drift systematic (PI decision Q4, 2026-12-16) ----
+    # W5 measured a residual running -0.91 deg/day at mu 0.2-0.3 to +0.27 at
+    # mu 0.9-1.0 -- TEN TIMES the 0.114 deg/day that separates `allen` from
+    # `howard` at the equator.  W6 removes it and publishes the corrected
+    # profile.  The sunspot-versus-plage comparison itself is W10's, where
+    # the mechanism discriminator lives.
+    #
+    # W6 PUBLISHES NO ROTATION RATE, and `allen` is NOT a sunspot law (D24).
+    drift_mu:
+      correct:               true
+      mu_bins:               [0.0, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
+      # The MEDIAN, not an inverse-variance mean: defect D28 is that a formal
+      # OLS error on a 3-point fit manufactures false precision.
+      estimator:             median
+      compares_spot_vs_plage: false
+      publishes_rotation_rate: false
+
 # ----------------------------------------------------------------------- W4
 # Detection.  Everything a W4 stage READS but that is not a pre-registered
 # claim lives here; the claims live under preregistered.detection below.

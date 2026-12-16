@@ -679,3 +679,150 @@ horizon or the rotation law to make a result come out better is not.
 Mutual maximum overlap is symmetric, so a correct implementation is
 time-reversible up to gap closing, which looks forward only. The forward-only
 edge count is a **measured defect rate**, reported, not a target.
+
+---
+
+## 11. Cross-linking an external catalogue (W6)
+
+**Normative.** W6 is the first workstream that makes an assertion *about
+somebody else's catalogue*. These rules are what keep the assertion smaller
+than the evidence.
+
+### 11.1 A cross-link is additive. It selects nothing.
+
+`preregistered.crosslink.may_select` and `.score.may_select` are both
+validated **false**, and `config._validate` refuses the file otherwise. An EUV
+detection with no sunspot group is **spotless plage, not a false positive**;
+an EUV object the score ranks low is a low-scoring object, not a rejected one.
+This is hard rule 8 and PI decision D4, and W4's reasoning transfers verbatim:
+the near-side statistic is allowed to *describe* the catalogue and never to
+*re-pick an operating point* in it. The rule earns its keep precisely when the
+external catalogue disagrees with a choice already made.
+
+### 11.2 Matching is containment, at the group's own pixel
+
+`match_rule: footprint_containment` — the group's own (lon, lat) cell must
+carry a non-zero label. No radius, no bounding box, no nearest-object
+fallback, and the same rule W4's benchmark uses, so recall and the cross-link
+cannot describe different data while appearing to describe the same.
+
+**Geometry is read at the group's position, never at the matched object's.**
+Reading μ at the object's centroid means unmatched groups have no μ, so the
+recall-versus-μ curve is computed over recovered rows only and returns 1.0000
+in every bin. A covariate for a *miss* must be computable for a miss.
+
+### 11.3 Emission angle is to the winning observer
+
+`condition_on: mu_to_winner`, validated. A far-side object at STEREO-A disk
+centre is seen under **better** geometry than a near-side object at Earth's
+limb; conditioning on the Earth angle mixes the two and is the shape of defect
+D22. The two near-side definitions — the tracker's and the cross-link's — must
+be **equal**, and `_validate` compares them.
+
+Carrington longitude comes from `grid.L0` and SPICE and nowhere else (hard
+rule 11). An external catalogue's own distance or longitude column is **not**
+ours: `verify_w6.py` and a test **parse** the W6 sources to prove none reads
+`dist_center`. Naming a banned column inside a guard is not a use, which is
+why both check the AST and not the text — the same distinction `verify_w5.py`
+draws for the core-count call.
+
+### 11.4 A sentinel row is not a null
+
+Any "no data" marker written as valid-looking values must be identified by the
+**conjunction of its fields**, and that conjunction must be shown to be unique
+in the real data before it is used. Defect D29 is the instance: a KMAS day
+with no groups arrives as a group at (0, 0) with zero area and a midnight
+timestamp, and each of those alone is a legitimate measurement. The marker is
+a **column**; the rows are kept; the counts are reported either way.
+
+An external catalogue that records one row per observing day needs an
+**exposure record** before any absence can be read as a measurement — without
+it, "no group" and "not observed" are the same row. The verdict
+(`observed` / `not_observed` / `ambiguous`) is derived from physics (a group
+lives days to weeks, so a flanked empty day was not observed), is **reported,
+and is never a cut**.
+
+### 11.5 Repairing an external identifier may not read our own data
+
+Where an external id is repaired so it can carry identity (defect D6), the
+repair reads **only that catalogue's own fields** —
+`kmas_id_repair.uses_euv` is validated false and a test parses the module. Our
+continuity is the *evidence* for a recurrence assertion; letting it also decide
+which external ids to split would make the assertion circular.
+
+The gap constant is a **structural separator, not a tuned cut**, in the sense
+§3 gives `low_signal_floor`: the band between the largest within-run gap and
+the smallest reuse gap is measured **before** the value is registered, the
+value sits strictly inside it, and the band is re-measured every run so a
+future release that narrows it fails a check instead of passing quietly.
+
+### 11.6 A recurrence link is not a survival statistic
+
+A link exists **only where identity already carried**. The failures produce no
+link, exactly as they produce no transit — §10.5 and defect D26, one
+workstream later and in a product other people will cite.
+`catalog/recurrence_schema.py` **raises** on a column named `survived` or
+`is_survival_statistic`, `recurrence.is_survival_statistic` is validated
+false, and a test asserts each. Three places, deliberately.
+
+**Purity is a column, never a cut**, and it is measured as **concurrency**:
+the most distinct external identities one track held *at one epoch*. A
+lifetime total would score 2 for the very recurrence being asserted. The
+published subset (`published_subset: clean`, purity = 1) is named **before**
+the run; `keep_full_table` is validated true and the schema **refuses a table
+in which every row is clean**, because that would mean the restriction was
+applied by deletion and became invisible.
+
+**Both identity policies are mandatory in the table.** Publishing one alone
+puts a free parameter under a cited data product.
+
+### 11.7 A score is a covariate, fitted out of sample, with exposure in it
+
+Granularity is the **track**, because W6 runs after tracking and a judgement
+about a region is a judgement about its whole life (OUTLINE §7).
+
+`split_sample: carrington_rotation_parity` — never a random row split. Rows
+inside one track are not independent, so a random split leaks the answer
+across the fold boundary (W3b's precedent, same reason).
+
+**Exposure is a registered feature.** Without it, a track that was briefly on
+the near side is scored spotless for lack of chances. The consequence must be
+stated wherever the score's separation is quoted: in this fit the exposure
+term carries the largest standardised coefficient under both policies, so
+**the score is substantially an exposure detector** and its quintile
+separation is not purely physical.
+
+### 11.8 Before reusing a significance estimator, check what its bin value counts
+
+A Poisson floor is the standard deviation of a **count**. Applied to a mean,
+a fraction or a probability it is the square root of a probability, which is
+not an uncertainty in anything — and it fails **quietly, in the reassuring
+direction** (defect D30: 0.015σ for a 7% modulation). Where the profiled
+quantity is not a count, significance comes from a **shuffle null** that
+preserves everything except the pairing being tested.
+
+### 11.9 Removing a systematic is not measuring a rate
+
+W6 removes the emission-angle systematic from the drift profile by a **per-μ
+median lookup**, with no functional form imposed: nothing in the literature
+says what shape a centroid-erosion bias should have, and inventing one would
+be fitting a story. The median, not an inverse-variance mean (§10.6, D28).
+
+A track in a bin with no measurement **keeps its raw value and is flagged**;
+dropping it would make the corrected profile a different population from the
+raw one, and the two are published side by side so they can be compared.
+
+The corrected profile is **not a rotation-rate measurement** and must not be
+quoted as one. `drift_mu.publishes_rotation_rate` and `.compares_spot_vs_plage`
+are validated false, `track/rotation.py` may import neither `drift.py` nor
+`drift_mu.py`, and both a verify group and a test parse the source. Hard rules
+7 and 15 extend to every new module that touches drift.
+
+### 11.10 A mitigation that is not a gate says so in its own output
+
+The pre-registered gate was stated on detection counts and its verdict is
+settled. Any later statistic that *resembles* it — an m = 3 in observer-frame
+longitude on some other quantity — is a **selection effect**, carried to W9.
+`leakage.decides` is validated false and **every row of the output carries
+`decides = False`**, so a reader who finds the table without the report cannot
+mistake it for a verdict. §9's rule, one workstream later.

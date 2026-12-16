@@ -22,7 +22,7 @@ __all__ = ["Config", "load_config", "config_hash", "section_hash", "repo_root",
            "CONFIG_PATH", "INGEST_SECTIONS", "GEOMETRY_SECTIONS",
            "PHOTOMETRY_SECTIONS", "PHOTOMETRY_Q_SECTIONS",
            "DETECT_SECTIONS", "UPGRADE_SECTIONS",
-           "PROMOTION_SECTIONS", "TRACK_SECTIONS"]
+           "PROMOTION_SECTIONS", "TRACK_SECTIONS", "CROSSLINK_SECTIONS"]
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CONFIG_PATH = REPO_ROOT / "config" / "project.yaml"
@@ -87,6 +87,12 @@ class Preregistered:
     #: the same reason ``tracking`` is separate from ``promotion`` -- one block
     #: per decision, so re-deciding one restamps only what depends on it.
     tracker: dict | None = None
+    #: W6: how the EUV catalogue is joined to the KMAS sunspot reference, how
+    #: defect D6 is repaired before that join carries identity, how a
+    #: recurrence link may be asserted, and how the sunspot-likelihood score
+    #: is fitted and tested for leakage.  Its own block, for the same reason
+    #: ``tracker`` is separate from ``tracking``: one block per decision.
+    crosslink: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -259,6 +265,24 @@ TRACK_SECTIONS = DETECT_SECTIONS + (
 )
 
 
+#: Config sections W6's CROSS-LINK products depend on.
+#:
+#: A SIXTH key.  W6 reads W5's tracks, so re-deciding what or how W5 tracks
+#: must restamp the cross-link; and editing a cross-link rule must restamp W6
+#: and nothing else -- not the 18 track sets, not W4's 2446 detection shards,
+#: not the gate verdict that licensed the promotion.  Those were settled by
+#: rules of their own before this block existed, and conventions section 9 is
+#: the standing precedent: each decision gets its own constant, so re-deciding
+#: one restamps only what depends on it.
+#:
+#: ``references.kmas_csv`` is already inside :data:`DETECT_SECTIONS` and is
+#: therefore inherited rather than named again.  Naming it twice would be
+#: defect D22 -- one constant written twice is two constants that can drift.
+CROSSLINK_SECTIONS = TRACK_SECTIONS + (
+    "preregistered.crosslink",
+)
+
+
 def section_hash(raw: dict[str, Any], sections: Sequence[str]) -> str:
     """SHA-256 over NAMED SECTIONS of the config, same construction as above.
 
@@ -355,6 +379,8 @@ def load_config(path: str | Path | None = None, *, reload: bool = False) -> Conf
             promotion=(dict(pre["promotion"]) if pre.get("promotion") else None),
             tracking=(dict(pre["tracking"]) if pre.get("tracking") else None),
             tracker=(dict(pre["tracker"]) if pre.get("tracker") else None),
+            crosslink=(dict(pre["crosslink"]) if pre.get("crosslink")
+                       else None),
             detection=dict(pre.get("detection", {})),
         ),
         raw=raw,
@@ -738,6 +764,183 @@ def _validate(cfg: Config) -> None:
             raise ValueError(
                 "preregistered.tracker.near_side_half_angle_deg must lie in "
                 "(0, 90]; 90 is the definition W4's KMAS benchmark uses")
+
+    # --------------------------------------- W6 pre-registration: CROSS-LINK
+    xl = getattr(p, "crosslink", None)
+    if xl:
+        # Hard rule 8 / decision D4, restated where W6 can reach it.  KMAS is
+        # near-side only and the near side rotates in Carrington longitude at
+        # exactly the Carrington rate -- hazard H1's period -- so letting it
+        # remove anything would reintroduce H1 through the back door.
+        if xl.get("may_select", True):
+            raise ValueError(
+                "preregistered.crosslink.may_select must be false.  W6 "
+                "cross-links and scores; it never filters the catalogue on a "
+                "KMAS match or its absence (hard rule 8, PI decision D4).")
+        if xl["match_rule"] != "footprint_containment":
+            raise ValueError(
+                f"preregistered.crosslink.match_rule is {xl['match_rule']!r}; "
+                "OUTLINE section 6(a) asks whether the group falls INSIDE the "
+                "object's footprint.  A radius or a bounding box is a "
+                "different rule and a re-registration, not a config edit.")
+        if xl["condition_on"] != "mu_to_winner":
+            raise ValueError(
+                "preregistered.crosslink.condition_on must be 'mu_to_winner'. "
+                "A far-side object at STEREO-A disk centre is seen under "
+                "BETTER geometry than a near-side object at Earth's limb; "
+                "conditioning on distance from the sub-Earth point instead is "
+                "OUTLINE section 6's named failure mode.")
+        if not 0.0 < float(xl["near_side_half_angle_deg"]) <= 90.0:
+            raise ValueError(
+                "preregistered.crosslink.near_side_half_angle_deg must lie in "
+                "(0, 90]")
+        if trkr and (float(xl["near_side_half_angle_deg"])
+                     != float(trkr["near_side_half_angle_deg"])):
+            raise ValueError(
+                "preregistered.crosslink.near_side_half_angle_deg disagrees "
+                "with preregistered.tracker.near_side_half_angle_deg.  Two "
+                "near-side definitions in one project is defect D22's shape: "
+                "a track's far-side passage and a group's near-side epoch "
+                "would be measured against different hemispheres.")
+
+        # ---- D6 ----
+        rep = xl["kmas_id_repair"]
+        if rep["uses_euv"]:
+            raise ValueError(
+                "preregistered.crosslink.kmas_id_repair.uses_euv must be "
+                "false.  EUV continuity is the EVIDENCE for a recurrence "
+                "assertion; letting it also decide which KMAS ids to split "
+                "would make the recurrence table circular.")
+        if rep["rule"] != "observation_gap":
+            raise ValueError(
+                f"preregistered.crosslink.kmas_id_repair.rule is "
+                f"{rep['rule']!r}; W6 implements 'observation_gap'.")
+        # The measured empty band is (8.00, 309.01) days: the largest gap
+        # inside a continuous observation run against the smallest gap that is
+        # id reuse.  Any value inside it is the SAME classifier, which is what
+        # makes this a structural separator rather than a tuned cut -- the
+        # low_signal_floor argument (D15) one file over.  A value outside it is
+        # a mistake, not a choice.
+        if not 8.0 < float(rep["max_gap_days"]) < 309.0:
+            raise ValueError(
+                f"preregistered.crosslink.kmas_id_repair.max_gap_days="
+                f"{rep['max_gap_days']} falls outside the measured empty band "
+                "(8.00, 309.01) days that separates a continuous KMAS "
+                "observation run from id reuse")
+
+        # ---- the recurrence product ----
+        rec = xl["recurrence"]
+        pol = tuple(rec["policies"])
+        if set(pol) != {"strict", "dominant_parent"}:
+            raise ValueError(
+                "preregistered.crosslink.recurrence.policies must be both "
+                "pre-registered identity policies.  Asserting that two "
+                "sunspot groups are one region under a SINGLE policy puts a "
+                "free parameter under a published data product; hazard H3 "
+                "says the policy can decide the answer.")
+        if int(rec["min_rotations_apart"]) < 1:
+            raise ValueError(
+                "preregistered.crosslink.recurrence.min_rotations_apart must "
+                "be at least 1: a 'recurrence' inside one rotation is the "
+                "group KMAS was already tracking, not a repaired identity")
+        if not rec["keep_full_table"]:
+            raise ValueError(
+                "preregistered.crosslink.recurrence.keep_full_table must be "
+                "true.  The published product is the `clean` subset; deleting "
+                "the rest would make the restriction invisible and "
+                "unauditable, which is the argument that keeps 1.6x / 4 deg2 "
+                "in the W4 catalogue with licensed = False.")
+        if rec["is_survival_statistic"]:
+            raise ValueError(
+                "preregistered.crosslink.recurrence.is_survival_statistic "
+                "must be false.  A recurrence link exists only where identity "
+                "ALREADY carried across the passage, so it cannot count the "
+                "failures -- defect D26's shape exactly (W5 report section 6). "
+                "A real survival denominator is a pre-registration decision.")
+
+        # ---- the score ----
+        sc = xl["score"]
+        if sc.get("may_select", True):
+            raise ValueError(
+                "preregistered.crosslink.score.may_select must be false: the "
+                "sunspot-likelihood score is an analysis covariate, used as a "
+                "weight or a stratification variable, NEVER as a cut (PI "
+                "direction, OUTLINE section 0)")
+        if sc["granularity"] != "track":
+            raise ValueError(
+                "preregistered.crosslink.score.granularity must be 'track': "
+                "W6 runs after tracking so that every judgement is made on a "
+                "whole track rather than one frame (OUTLINE section 7)")
+        if sc["split_sample"] != "carrington_rotation_parity":
+            raise ValueError(
+                "preregistered.crosslink.score.split_sample must be "
+                "'carrington_rotation_parity'.  Rows inside one track are not "
+                "independent, so a random split leaks the answer across the "
+                "fold boundary; this is W3b's guard 2, one workstream later.")
+        if "n_near_side_nodes" not in sc["features"]:
+            raise ValueError(
+                "preregistered.crosslink.score.features must include "
+                "'n_near_side_nodes'.  It is the EXPOSURE term: without it a "
+                "track that was briefly on the near side is scored spotless "
+                "for lack of chances rather than for lack of spots.")
+        if int(sc["quintiles"]) < 2:
+            raise ValueError(
+                "preregistered.crosslink.score.quintiles must be at least 2")
+
+        # ---- the three mandatory mitigations ----
+        lk = xl["leakage"]
+        if lk["condition_on"] != "mu_to_winner":
+            raise ValueError(
+                "preregistered.crosslink.leakage.condition_on must be "
+                "'mu_to_winner' (mitigation 1, OUTLINE section 6(c))")
+        if not 0.0 < float(lk["near_limb_mu_max"]) < 1.0:
+            raise ValueError(
+                "preregistered.crosslink.leakage.near_limb_mu_max must lie in "
+                "(0, 1): it selects the near-limb band that stands proxy for "
+                "far-side viewing conditions (mitigation 2)")
+        if lk["decides"]:
+            raise ValueError(
+                "preregistered.crosslink.leakage.decides must be false.  The "
+                "pre-registered gate was stated on detection counts and its "
+                "verdict is settled; re-scoring a different quantity against "
+                "gate_max_sigma would be a second bite at a pre-registered "
+                "criterion (conventions section 9).  It is a selection effect "
+                "for W9, exactly as W5's event-longitude table is.")
+        if not 8 <= int(lk["lon_bins"]) <= 360:
+            raise ValueError(
+                "preregistered.crosslink.leakage.lon_bins must lie in 8..360")
+
+        # ---- the drift systematic ----
+        dm = xl["drift_mu"]
+        if dm["compares_spot_vs_plage"]:
+            raise ValueError(
+                "preregistered.crosslink.drift_mu.compares_spot_vs_plage must "
+                "be false (PI decision Q4, 2026-12-16).  The mu-dependent "
+                "systematic W5 measured is TEN TIMES the allen-howard "
+                "separation at the equator, so W6 removes the systematic and "
+                "W10 makes the comparison, where the mechanism discriminator "
+                "lives.")
+        if dm["publishes_rotation_rate"]:
+            raise ValueError(
+                "preregistered.crosslink.drift_mu.publishes_rotation_rate "
+                "must be false.  W5 published none and W6 publishes none; a "
+                "measured rate is an OUTPUT and must never become a predictor "
+                "(hard rules 7 and 15).")
+        if dm["estimator"] != "median":
+            raise ValueError(
+                "preregistered.crosslink.drift_mu.estimator must be 'median'. "
+                "Inverse-variance weighting by a formal OLS error on short "
+                "fits manufactures false precision -- defect D28, found in "
+                "exactly this profile.")
+        mb = [float(x) for x in dm["mu_bins"]]
+        if sorted(mb) != mb or len(set(mb)) != len(mb):
+            raise ValueError(
+                "preregistered.crosslink.drift_mu.mu_bins must be sorted and "
+                "unique")
+        if not (mb[0] >= 0.0 and mb[-1] <= 1.0):
+            raise ValueError(
+                "preregistered.crosslink.drift_mu.mu_bins must lie in [0, 1]; "
+                "mu is a cosine, not an angle")
 
     # ------------------------------------------------ W3 pre-registration
     if p.eps_unit_at_mu != 1.0:
