@@ -97,13 +97,14 @@ def main() -> int:
     rec = pd.DataFrame(rows)
 
     print("\n3. the ledger against the filesystem")
-    led = runstate.read_ledger(HP.ledger_path())
-    ldone = {r["name"] for r in led if r.get("status") in ("done", "skipped")}
+    led = runstate.read_ledger(HP.ledger_path())          # dict, keyed on path
+    ldone = {k for k, r in led.items()
+             if r.get("status") in ("done", "skipped")}
     on_disk = set(rec.name) if len(rec) else set()
     check("nothing the ledger calls done is missing from disk",
           ldone <= on_disk,
           f"{len(ldone)} in ledger, {len(ldone - on_disk)} missing")
-    sha = {r["name"]: r.get("sha256", "") for r in led if r.get("sha256")}
+    sha = {k: r["sha256"] for k, r in led.items() if r.get("sha256")}
     if sha and len(rec):
         pick = list(sha)[::max(1, len(sha) // max(1, a.rehash))][:a.rehash]
         wrong = []
@@ -114,9 +115,13 @@ def main() -> int:
                 wrong.append(n)
         check("re-hashing a sample reproduces the ledger's sha256",
               not wrong, f"{len(pick)} re-hashed, {len(wrong)} differ")
-    else:
+    elif ldone:
         check("the ledger records a sha256 for its files",
-              bool(sha), "no sha256 recorded")
+              bool(sha), "rows present but none carries a sha256")
+    else:
+        check("the ledger is readable by runstate.read_ledger", False,
+              "0 rows returned -- rows need `path` and `ok`, not `name` and "
+              "`status` alone; re-run harvest_pngs to rewrite it")
 
     print("\n4. the palette inverts, and the sentinels are sentinels")
     if len(rec):

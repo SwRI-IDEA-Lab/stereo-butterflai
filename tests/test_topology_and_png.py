@@ -405,3 +405,55 @@ def test_171_is_absent_from_what_the_archive_serves():
     import _w6b_common as C
     assert 171 not in C.png_channels
     assert set(C.png_channel_mk) == set(C.png_channels)
+
+
+def test_the_packed_palette_inversion_matches_the_literal_one():
+    """The int32 packing is an OPTIMISATION and must change no answer.
+
+    `np.unique(axis=0)` over half a million RGB rows is a lexsort of a
+    record view and costs ~0.37 s a frame; packing the triple into one
+    int32 and taking a 1-D unique costs ~0.02 s, which is the difference
+    between verifying the whole mirror in minutes and in hours.  It is exact
+    for 8-bit channels, and this test is what says so rather than the
+    comment that claims it.
+    """
+    rng = np.random.default_rng(11)
+    lut = np.cumsum(rng.integers(0, 4, size=(60, 3)), axis=0).astype(np.int16)
+    img = lut[rng.integers(0, 60, size=(40, 55))]
+    idx, n = P._invert_palette(img)
+
+    flat = img.reshape(-1, 3).astype(np.int16)
+    cols, inv = np.unique(flat, axis=0, return_inverse=True)
+    order = np.argsort(cols.sum(axis=1), kind="stable")
+    rank = np.empty(len(cols), dtype=np.int32)
+    rank[order] = np.arange(len(cols), dtype=np.int32)
+    assert np.array_equal(idx, rank[inv].reshape(img.shape[:2]))
+    assert n == len(cols)
+
+
+def test_the_png_ledger_is_written_in_the_shape_read_ledger_READS():
+    """A ledger nothing can read is not a resume point.
+
+    `runstate.read_ledger` keys on `row["path"]` and drops any row whose
+    `ok` is falsy.  The first version of the PNG mirror wrote `name` and
+    `status` instead, so 11 826 rows came back as zero and the advertised
+    resume mechanism was dead -- invisible only because the fetcher also
+    re-decodes whatever is already on disk, so the fallback covered for it.
+    This asserts the writer and the reader agree, on a real round trip.
+    """
+    import tempfile
+
+    from stereo_butterflai import runstate
+
+    with tempfile.TemporaryDirectory() as d:
+        led = Path(d) / "ledger.jsonl"
+        runstate.append_ledger(led, {"path": "m360_20110101_000000_304.png",
+                                     "ok": True, "status": "done",
+                                     "bytes": 1, "sha256": "abc"})
+        back = runstate.read_ledger(led)
+        assert set(back) == {"m360_20110101_000000_304.png"}
+        assert back["m360_20110101_000000_304.png"]["sha256"] == "abc"
+
+    src = (PIPE / "harvest_pngs.py").read_text()
+    assert '"path": res["name"]' in src and '"ok": True' in src, \
+        "harvest_pngs must write the fields read_ledger reads"

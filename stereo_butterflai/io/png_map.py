@@ -120,8 +120,16 @@ def _invert_palette(rgb: np.ndarray) -> np.ndarray:
     wrong answer: a non-monotone colour table would scramble the intensity
     ORDER, which is the one property this whole module rests on.
     """
-    flat = rgb.reshape(-1, 3).astype(np.int16)
-    cols, inv = np.unique(flat, axis=0, return_inverse=True)
+    # Pack the triple into one int32 and take np.unique on a 1-D array.
+    # np.unique(axis=0) over half a million rows is a lexsort of a record
+    # view and costs seconds per frame -- enough to make verifying the whole
+    # mirror a multi-hour job.  The packing is exact for 8-bit channels and
+    # the unpacking below restores the same table in the same order.
+    f = rgb.reshape(-1, 3).astype(np.int32)
+    packed = (f[:, 0] << 16) | (f[:, 1] << 8) | f[:, 2]
+    keys, inv = np.unique(packed, return_inverse=True)
+    cols = np.stack([(keys >> 16) & 0xFF, (keys >> 8) & 0xFF, keys & 0xFF],
+                    axis=1).astype(np.int16)
     order = np.argsort(cols.sum(axis=1), kind="stable")
     table = cols[order]
     step = np.diff(table, axis=0)

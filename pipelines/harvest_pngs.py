@@ -200,7 +200,13 @@ def _fetch(rows: pd.DataFrame, run: runner.Runner, ledger: Path,
         if dest.exists():
             ok, _why = check_png(dest)
             if ok:
-                return {"name": r.name, "status": "skipped", "bytes": 0}
+                # Hash it even though nothing was downloaded.  A ledger row
+                # whose sha256 is blank records that a file EXISTED, not
+                # what it contained, and verify_pngs would then have nothing
+                # independent to re-hash against.
+                return {"name": r.name, "status": "skipped",
+                        "bytes": dest.stat().st_size,
+                        "sha256": file_sha256(dest)}
             dest.unlink()      # present but undecodable: refetch, never keep
         # PNGs vary in size, so the expected length has to be ASKED FOR.
         # fetch_one defaults to the FITS archive's exact 25945920 bytes --
@@ -252,8 +258,18 @@ def _record(run: runner.Runner, ledger: Path, res: dict) -> None:
     if st == "failed":
         run.log(f"  FAIL {res['name']}: {res.get('error')}")
         return
-    runstate.append_ledger(ledger, {"name": res["name"], "status": st,
-                                    "bytes": int(res.get("bytes", 0))})
+    # `path` and `ok` are REQUIRED by runstate.read_ledger: it keys on
+    # row["path"] and drops anything whose `ok` is falsy, because a failure
+    # is a record and not a completion.  The first version wrote `name` and
+    # `status` instead, so the ledger was write-only -- 11 826 rows that
+    # read_ledger returned none of.  Resume still worked, because `one()`
+    # re-decodes whatever is already on disk, and that is exactly why the
+    # defect was invisible: the fallback covered for the mechanism the
+    # docstring advertised.
+    runstate.append_ledger(ledger, {"path": res["name"], "ok": True,
+                                    "status": st,
+                                    "bytes": int(res.get("bytes", 0)),
+                                    "sha256": res.get("sha256", "")})
 
 
 def main() -> int:
@@ -301,7 +317,9 @@ def main() -> int:
     p1 = phase_windows(idx)
     rows = p1 if a.phase == 1 else idx[~idx.name.isin(set(p1.name))]
     # The ledger is shared, so phase 2 never refetches phase 1's files.
-    done = {r["name"] for r in runstate.read_ledger(ledger_path())
+    # read_ledger returns a DICT keyed on path, not a list of rows.
+    led = runstate.read_ledger(ledger_path())
+    done = {k for k, r in led.items()
             if r.get("status") in ("done", "skipped")}
     todo = rows[~rows.name.isin(done)].reset_index(drop=True)
     gb = len(todo) * 0.57e6 / 1e9
