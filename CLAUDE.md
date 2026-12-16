@@ -21,13 +21,14 @@ butterflai2. The scientific plan is [OUTLINE.md](OUTLINE.md) — **read §3
 |---|---|
 | [OUTLINE.md](OUTLINE.md) | the science, the twelve workstreams W0–W11, and the kill criterion |
 | [docs/conventions.md](docs/conventions.md) | **normative.** Coordinates, formats, pre-registration, machine limits |
-| [docs/known_dirt.md](docs/known_dirt.md) | D1–D30: every defect that can silently corrupt a result, and its guard |
+| [docs/known_dirt.md](docs/known_dirt.md) | D1–D32: every defect that can silently corrupt a result, and its guard |
 | [docs/results/w0-scaffolding.md](docs/results/w0-scaffolding.md) | **the W0 results report**, with figures: what the scaffolding measured while being built |
 | [docs/results/w1-harvest-ingest.md](docs/results/w1-harvest-ingest.md) | **the W1 results report**: the mirror, the cube, and what the full archive turned out to contain |
 | [docs/results/w4-detection.md](docs/results/w4-detection.md) | **the W4 results report**: the catalogue, the wrap measurement, KMAS recall, and **§9, the gated upgrade and the PROMOTE verdict** |
 | [docs/results/w5-tracking.md](docs/results/w5-tracking.md) | **the W5 results report**: the lineage graph, both identity policies, the drift profile, and **§6, why the pre-registered survival statistic is vacuous** |
 | [docs/results/w6-crosslink.md](docs/results/w6-crosslink.md) | **the W6 results report**: the KMAS cross-link, the recurrence table, the score, and **§2, defect D29 and the corrected recall** |
 | [docs/plans/w6.md](docs/plans/w6.md) | the W6 plan, written before the code, with the PI's four decisions of 2026-12-16 |
+| [docs/notes/splitting_signals.md](docs/notes/splitting_signals.md) | **the splitting diagnostic**: which signal could separate two sunspot groups inside one EUV object. Arm A (the saddle) carries it, Arms B and C do not at the spans available, the PNG gate passes. **Not a pre-registration** |
 | [docs/notes/fragmentation.md](docs/notes/fragmentation.md) | **answered by W5**: blended envelopes merge/split ~2x as often and live 3 nodes against 9, and 72% resolve into separate promoted tracks. Still not a splitting rule -- that would be a pre-registration |
 | `research_notes/STEREO EUV active region tracking/` | what was measured first-hand during scoping |
 
@@ -187,6 +188,14 @@ stereo_butterflai/
                              drift_mu.py
   catalog/recurrence_schema.py  the recurrence table, validated ON WRITE (W6)
                              refuses a survival column outright (D26, D29)
+  detect/topology.py         saddles, bottlenecks and persistence by one
+                             union-find sweep; wrap by modular indexing (W6b)
+  detect/apertures.py        aperture extraction, the mu regression and the
+                             growth / transient statistics              (W6b)
+  io/png_map.py              the 8-bit palette inverted from the frame's own
+                             colours.  index 0 is NO COVERAGE, not darkness,
+                             and ONLY RANK STATISTICS transfer         (W6b)
+  viz/splitting.py           the s01-s07 figure set                     (W6b)
   catalog/ stats/                                                  (W7..W9)
                              W5 and W6 read `_w4_common.tracking_catalogue()`
                              -- the PI's choice, never a hard-coded filename
@@ -260,6 +269,19 @@ pipelines/
   verify_w6.py               41 cross-checks against things W6 did not write
   w6_report_numbers.py       every number in the W6 report
   make_w6_figures.py         the W6 figure set k01-k07
+  probe_splitting_signals.py which signal could split a blended region?
+                             Arms A (saddles), B (time) and C (motion), with
+                             all four controls.  DIAGNOSTIC, outside the
+                             hashed stage chain, SELECTS NOTHING -- see
+                             docs/notes/splitting_signals.md
+  harvest_pngs.py            the 6-hourly 195/284/304 PNG mirror, in two
+                             phases on one ledger (--detach/--status/--verify)
+  probe_splitting_channels.py  Arm D, GATED on the 304 PNG reproducing the
+                             304 FITS.  No physical depth is ever quoted for
+                             a byte-scaled channel
+  verify_pngs.py             the PNG mirror against the listing, the ledger,
+                             SPICE and the FITS cadence
+  make_splitting_figures.py  the probe figure set s01-s07
   make_fixtures.py           synthetic fixture (--check verifies reproducibility)
   make_real_fixture.py       reduce downloaded FITS into the committed fixture
   make_kmas_fixture.py       extract the KMAS excerpt incl. its F2 defect
@@ -279,6 +301,62 @@ data/ output/                gitignored, on /d0
 [w4-detection.md](docs/results/w4-detection.md),
 [w5-tracking.md](docs/results/w5-tracking.md)
 and [w6-crosslink.md](docs/results/w6-crosslink.md).
+
+> ### THE SPLITTING DIAGNOSTIC: the SADDLE carries it; time and motion do not.
+>
+> Not a workstream and **not a pre-registration** -- a diagnostic with
+> `probe_fragmentation.py`'s standing, keyed on nothing, read by nothing,
+> `config/project.yaml` untouched. The note is
+> [docs/notes/splitting_signals.md](docs/notes/splitting_signals.md).
+> **3160 blended pair-epochs, 1199 pair-runs, 29 928 control rows**, over the
+> product set and the promoted set as a partial answer key.
+>
+> **Arm A (spatial topology) separates; Arms B and C do not.** Against the
+> different-envelope control matched on separation and mu, the saddle depth
+> in **percentile points** runs 5.03 against 26.64, **AUC 0.9835** pooled
+> (n = 2610) and **0.9792** same-frame (n = 192); the saddle's own percentile
+> runs 93.98 against 72.57. **The SAME depth in quiet-Sun units separates
+> barely at all, AUC 0.5824** -- the conditioned field's upper tail is
+> compressed, so quote the rank form and treat the field-unit form as the one
+> a reader computes first. Arm B's two apertures sit at **0.21 sigma against
+> their own epoch-shuffle null** at 12 h; Arm C's separation rate fails to
+> beat its own residual scatter in **three runs out of four** (median span
+> 5.0 d, scatter 0.76 deg/day). Single-frame excursions are a median
+> **0.000** of epochs -- the PI's expectation about flares, measured.
+>
+> **The separations barely overlap and the matched n is the price**: 15.06
+> deg for co-envelope pairs, 58.11 deg for the control. Never quote an Arm A
+> number without it.
+>
+> **The PNG path reproduces the FITS at 304, so Arm D is readable -- and Arm
+> D is a clean negative.** Gate **Spearman 0.9122** on the saddle percentile
+> (pre-stated floor 0.60) and **0.8582** agreement on which core is brighter
+> (floor 0.80), n = 282 over 195 PNG frames: **PASS**. D5 blocks
+> *calibration*, not *inversion*. Paired over 182 pairs measured in all
+> three channels, the depth moves **+0.19 percentile points at 195 A
+> (p = 0.084)** and **-0.20 at 284 A (p = 0.040, the WRONG direction)**;
+> 284 is shallower than 195 at p ~ 1e-9, so the hottest channel is the least
+> useful of the three. **A coronal channel beats 304 by > 5 points for
+> 12.6% of pairs** -- a minority worth a follow-up, nothing at the median.
+> Conditioned on the phase-1 mirror, ~23% of a 6-hourly grid.
+>
+> **171 A DOES NOT EXIST in this product, and the decision to add it was mine
+> to get wrong.** `EUV_synchronic/euvi_aia/` serves **195, 284, 304** only;
+> `euvi_aia/171/` is a 404. The sequence has two coronal points, not three.
+>
+> **Two defects, both D30's or D26's shape.** **D31**: `topology.analyse`
+> keyed seeds by pixel with a plain dict, so two seeds on one pixel lost one
+> and the pair read NaN -- *never connected*, when they are the same pixel.
+> 24 of 169 pair-epochs in the first pass, all in the set with the smallest
+> footprints. **D32**: with two apertures a common-mode residual correlation
+> is **-1 by construction**; it is not reported, and the shuffle null runs on
+> the mu-regressed series instead.
+>
+> **It selects nothing.** KMAS is near-side only and the near side rotates at
+> hazard H1's period, so a splitting rule chosen by minimising blending would
+> be a rule chosen by an observer-locked statistic (hard rule 8, decision
+> D4). Any rule needs its own pre-registration first, and would force the
+> W3b gate and KMAS recall to be re-measured.
 
 > ### W6 cross-linked KMAS, and found a Carrington-FIXED phantom in W4's recall.
 >
@@ -778,6 +856,9 @@ python pipelines/verify_w5.py                # 37 cross-checks on the lineage an
 python pipelines/w5_report_numbers.py        # every number in the W5 report
 python pipelines/verify_w6.py                # 41 cross-checks on the cross-link and the score
 python pipelines/w6_report_numbers.py        # every number in the W6 report
+python pipelines/probe_splitting_signals.py  # the splitting diagnostic, Arms A/B/C
+python pipelines/probe_splitting_channels.py # Arm D, gated on the 304 PNG
+python pipelines/verify_pngs.py              # the PNG mirror; must be 0 bad
 bash   pipelines/run_w5.sh --detach          # the whole W5 chain, survives a disconnect
 bash   pipelines/run_w5.sh --status          # from any later shell, any day
 bash   pipelines/run_w6.sh --detach          # the whole W6 chain, detachable

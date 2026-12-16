@@ -1,0 +1,389 @@
+# Which signal could split a blended EUV region?
+
+**This is a diagnostic note, not a pre-registration.** Nothing here selects a
+rule, a threshold or a parameter, and nothing here licenses one. KMAS is
+near-side only and the near side rotates in Carrington longitude at exactly
+the Carrington rate — hazard H1's period — so choosing a splitting parameter
+by minimising blending would let a near-side, observer-locked statistic
+define the detector. That is what hard rule 8 and PI decision D4 forbid. Any
+rule adopted later must be pre-registered **on its own grounds first**, with
+blending reported afterwards as an outcome.
+
+It has the same standing as [`probe_fragmentation.py`](../../pipelines/probe_fragmentation.py)
+and `measure_clv_by_brightness.py`: outside the hashed stage chain, keyed on
+nothing, read by nothing. `config/project.yaml` is untouched, so no section
+hash moved and no W4, W5 or W6 product went stale.
+
+---
+
+## 1. The question, and why now
+
+46.79% of recovered KMAS group-days share their EUV object with another group
+(W6 §4, reproducing W4's 0.4674 and W5's 46.74%). The PI wants them
+separated. [`fragmentation.md`](fragmentation.md) parked this deliberately
+and named the evidence that would unpark it — *does a blended region track as
+one object?* — and W5 answered: blended envelopes merge/split **~2× as
+often** (0.46/0.44 against 0.25/0.24), live **3 nodes against 9**, and
+**72.17%** resolve into ≥ 2 tracks under the promoted detector. The envelope
+is not one object with interior structure; it is two objects flickering.
+
+Blending does not blur emergences, it **deletes** them. W10 is a point
+process whose events are emergences, the pre-registered definition is
+fraction-of-own-peak *per object*, and a region emerging inside an existing
+envelope produces **no birth event at all**. W7 mints a DOI and W9's
+selection function takes the object definition as given, so the measurement
+belongs here.
+
+This note measures **which candidate signal carries the separation
+information**, on real blended pairs whose answer KMAS already knows, so that
+the eventual pre-registration spends its gate re-run on the right one.
+
+## 2. What was measured
+
+Unit of analysis: a **blended pair-epoch** — two KMAS groups inside one EUV
+object at one frame — and, for the temporal and kinematic arms, a **pair-run**
+(consecutive co-occurrences of the same pair, broken at a 3-day gap).
+
+| | n |
+|---|---|
+| blended pair-epochs | **3160** over two track sets |
+| — product set `baseline_1.9x15_parity_howard_g2` | 2795, in 1271 objects |
+| — comparison set `adaptive_k3x15_parity_howard_g2` | 365, in 273 objects |
+| pair-runs | **1199** (1036 / 163) |
+| frames read | **2177 of 2446** — 842 carry a blended pair and get a topology sweep, the rest supply Arm B's apertures |
+| control rows | 29 928 (17 288 different-envelope, 6320 + 6320 the rest) |
+
+The comparison set earns its place as a **partial answer key**: the promoted
+detector has already split 72% of these envelopes, so a signal that is strong
+in baseline blends and absent in promoted ones is measuring the split and not
+noise.
+
+Four arms (A spatial topology, B time dependence, C kinematic, D the
+temperature sequence) and four controls, every one of which is reported
+beside its signal or not at all:
+
+1. **different envelopes**, matched on separation and μ — the primary
+   control, and the ceiling: what two genuinely separate regions look like;
+2. **group vs a random interior point** of its own envelope — separates
+   *structure* from *distance across an extended envelope*;
+3. **epoch-shuffled** within each run — preserves each aperture's intensity
+   distribution exactly and breaks only the ordering; the null that replaced
+   a misapplied Poisson floor in W6 (D30);
+4. **rotated longitude** — the second point at the same latitude, 60° away.
+
+---
+
+## 3. The separations barely overlap, and that is the first result
+
+A co-envelope pair is inside one footprint and a different-envelope pair is
+not, so the two separation distributions sit in different places:
+
+| | median separation |
+|---|---|
+| co-envelope (signal) | **15.06°** |
+| different envelopes (control 1) | **58.11°** |
+
+Matching on separation therefore throws most of both away, and **the matched
+n is quoted with every number below**. A reader who skips it is reading a
+comparison of 8° with 50° and calling it structure. Figure
+[`s01`](../results/figures/w6b/s01_depth_vs_control_light.png) puts the two
+panels on one page for exactly that reason.
+
+Two matched comparisons are reported, never one: `same_frame`, where the
+activity level, the quiet-Sun level and the observer geometry are identical
+by construction but n is small; and `pooled`, where n is large and those
+confounds are back.
+
+---
+
+## 4. Arm A — spatial topology. **This is the arm that carries the signal.**
+
+The saddle between two groups is the highest level at which their pixels are
+still connected — the minimax path value, from one descending union-find
+sweep, **threshold-free** and inheriting no absolute intensity (hard rule 2).
+It is reported as a within-frame **percentile** as well as in field units,
+because the percentile is the only form that transfers to Arm D.
+
+Product set, against the different-envelope control at matched separation and μ:
+
+| statistic | matching | n | signal | control | AUC |
+|---|---|---:|---:|---:|---:|
+| saddle percentile | pooled | 2610 | 93.98 | 72.57 | **0.0161** |
+| saddle percentile | same frame | 192 | 89.67 | 65.54 | **0.0026** |
+| depth, percentile points | pooled | 2610 | 5.03 | 26.64 | **0.9835** |
+| depth, percentile points | same frame | 192 | 8.96 | 33.99 | **0.9792** |
+| depth, quiet-Sun units | pooled | 2610 | 5.64 | 6.55 | 0.5824 |
+| persistence of the owning peak | pooled | 2610 | 8.16 | 8.76 | 0.5483 |
+
+AUC is P(the co-envelope pair is *shallower*); 0.5 is no information.
+
+**Read the rank columns and distrust the field-unit ones.** The saddle
+percentile and the depth in percentile points separate almost completely
+(0.016 and 0.984, and the same-frame comparison agrees), while the *same*
+depth expressed in quiet-Sun units separates barely at all (0.582). That is
+not a contradiction: the conditioned field's top percentiles are compressed,
+so an equal number of DN of depth means something very different near the
+peak of the distribution than in its middle. **The percentile form is the
+measurement; the field-unit form is the one a reader would compute first.**
+
+Against the **random-interior** control (n = 5590), the sign flips and that
+matters: co-envelope depth in field units is **5.13 against 2.26**
+(AUC 0.233) — a co-envelope saddle is *deeper* than the dip between a group
+and a random point in its own envelope — while in percentile units there is
+no separation at all (4.71 against 5.38, AUC 0.491). So the depth is not
+merely "distance across an extended plage envelope", but the part of it that
+is not distance is small in rank terms.
+
+The comparison (promoted) set behaves the same way with smaller numbers:
+depth percentile 1.05 against 2.78, AUC 0.945 over 272 matched pairs. Its
+footprints are tighter, so there is less room for a saddle; the signal is in
+the same direction.
+
+**The sweep is sound.** The full-frame bottleneck and the bottleneck computed
+inside the object's own footprint agree **exactly on 94.05% of 3160 pairs**
+(worst |difference| 1.267), the remainder being pairs where the detector's
+morphological closing and opening changed the footprint. Neither is treated
+as the truth; both are in the table.
+
+## 5. Arm B — time dependence. **Weak at a 12-hour cadence.**
+
+Per pair-run, a 1° aperture at each group's Carrington position, μ-regressed,
+over the run padded by ±2 days. Product set, complete windows with ≥ 6 epochs
+(n = 1023):
+
+| | median | IQR |
+|---|---:|---|
+| aperture correlation, raw | 0.1167 | [−0.300, 0.477] |
+| aperture correlation, μ-regressed | **0.0607** | [−0.264, 0.335] |
+| **control 3**, epoch-shuffled | 0.0002 | [−0.014, 0.016] |
+| signal against its own shuffle null | **0.21 σ** | [−0.81, 1.14] |
+| μ correlation, aperture a / b | 0.064 / −0.042 | |
+| lag in time of peak (days) | 0.0 | [−1.5, 1.5] |
+| lag in time of half rise (days) | 0.0 | [−1.0, 1.0] |
+| single-frame excursions, fraction of epochs | **0.000** | [0, 0] |
+
+The two apertures are **neither correlated nor anti-correlated** at a level
+the shuffle null can see: the median run sits at 0.21 σ, and the distribution
+is roughly symmetric about zero. Growth asynchrony is centred on zero with an
+IQR of about one frame. **At 12 hours, the time dependence does not separate
+blended regions.** The promoted set is the same (0.1333, 0.45 σ, n = 161).
+
+Two things are worth keeping anyway.
+
+**The PI's expectation held, and it was measured rather than assumed.**
+Single-frame excursions — flares and eruptions — are a median **0.000** of
+epochs in both apertures, so what the temporal arm is failing to find is a
+rise, not a signal buried under transients.
+
+**The μ correlation is a column, not a footnote.** Intensity growth is partly
+a region rotating toward disc centre. The conditioned field removes only the
+*mean* centre-to-limb curve, and D20 says that curve is brightness-dependent
+and W3b fixed it only partially — weakest exactly over AR cores. The median
+μ correlation is near zero, which is reassuring, but the IQR runs to ±0.4 and
+individual runs are strongly μ-driven. Any future temporal rule must carry
+this.
+
+**Two defects were found in this arm and both are now in the register.**
+[D32](../known_dirt.md): with exactly two apertures the across-aperture
+median *is* their mean, so a common-mode residual correlation is **−1 by
+construction** — D26's shape, a column no data could move. It is not
+reported; the shuffle null runs on the μ-regressed series instead. Separately,
+the first pass extracted apertures only on frames that also held a blended
+object, so a run's padded window arrived with **5 epochs present against 9
+expected** — a truncated rise, which looks exactly like no rise. Both were
+fixed before any number above was taken.
+
+## 6. Arm C — kinematic. **Weaker still, and mostly for want of a span.**
+
+Relative motion only. No absolute rotation law enters and none is published;
+nothing imports `track/drift.py` or `track/drift_mu.py` and `track/rotation.py`
+is untouched (hard rules 7 and 15).
+
+Product set, runs with ≥ 4 epochs (n = 261, median span **5.0 days**):
+
+| | median | IQR |
+|---|---:|---|
+| separation rate between the two groups | 0.0214 deg/day | [−0.250, 0.403] |
+| its own straight-line residual scatter | **0.7603 deg/day** | [0.430, 1.274] |
+| EUV core rate (**tethered**, see below) | 0.0381 deg/day | [−0.311, 0.486] |
+| its own scatter | 1.1092 deg/day | [0.829, 1.650] |
+| fraction of runs where \|rate\| exceeds its own scatter | **0.2490** | |
+
+There is no external control for a kinematic rate and none is invented: what
+a rate has to beat is its own residual scatter, and **three runs in four do
+not beat it**. The differential rotation argument is sound — 0.1–0.5 deg/day
+over several days is several working cells — but a median run here lasts five
+days and the scatter on a five-point slope is 0.76 deg/day. The arm is not
+refuted; it is **under-powered at the span these pairs actually have**.
+
+**The EUV column is tethered and is not the deployable measurement.** Each
+"core" is the brightest pixel within 2° of its own KMAS seed, so its motion
+is not independent of the sunspot position. It says whether the EUV follows
+the sunspot separation, which is worth knowing, and it is **not** a far-side
+measurement. A sub-blob position good enough for the far side needs sub-blob
+*identity* across epochs — a tracker, not a column, and a pre-registration.
+This note does not make that measurement and does not claim to.
+
+## 7. Arm D — the temperature sequence
+
+**171 Å does not exist in this product, and the decision to include it rested
+on an error of mine.** `EUV_synchronic/euvi_aia/` serves **195, 284 and 304**
+in two families (`euvi_aia` with SDO, `euvi_only` without);
+`euvi_aia/171/` returns 404 and the product index lists no 171 anywhere. An
+earlier reading of the product page said the page named 304/171/195/284; it
+did not. The sequence therefore has **two coronal points** — 1.4 MK and
+1.8 MK — against chromospheric 0.08 MK, and no 1.0 MK rung between them.
+
+**The gate passed.** 304 is the only channel with both a PNG and a FITS, so
+Arm A's statistics were run down both paths on the same blended pairs. This
+tests two things at once: whether the palette inversion recovers the
+intensity order, and whether the 6-hourly NRL composite and the 12-hourly JPL
+composite agree at all — they are **different products** and nothing
+guaranteed they would.
+
+| | measured | gate |
+|---|---:|---|
+| Spearman, saddle percentile | **0.9122** | ≥ 0.60 |
+| Spearman, depth percentile | 0.9063 | reported, not gated |
+| agree on which core is brighter | **0.8582** | ≥ 0.80 |
+| paired measurements | 282, over 195 PNG frames | ≥ 30 |
+
+**PASS**, on the pre-stated thresholds, with the gate's criteria written into
+the module before it was run. The 8-bit byte-scaled PNG recovers the 304
+saddle ranking from the calibrated FITS, which is what D5's missing
+`scc_bytscl.pro` had been taken to block — it blocks *calibration*, not
+*inversion*.
+
+**And the hotter channels do not separate what 304 blends.** The sequence
+was run on a sample stratified by the 304 saddle depth — evenly across its
+range, not from one end, so this is coverage and not a selection on the
+answer. 797 rows survive the PNG coverage, **182 pairs measured in all three
+channels**, which is the paired comparison below.
+
+| | median depth, percentile points | median saddle percentile |
+|---|---:|---:|
+| 304 Å (0.08 MK) | 4.33 | 95.46 |
+| 195 Å (1.40 MK) | **5.36** | 94.10 |
+| 284 Å (1.80 MK) | 4.37 | 94.72 |
+
+Paired, on the same 182 pairs:
+
+| | median Δ depth | fraction deeper | Wilcoxon p |
+|---|---:|---:|---:|
+| 195 − 304 | **+0.19** pct pts | 0.555 | 0.084 |
+| 284 − 304 | **−0.20** pct pts | 0.473 | 0.040 |
+| 284 − 195 | −0.77 pct pts | 0.319 | 4.4 × 10⁻¹⁰ |
+
+**At the population level the temperature sequence buys nothing.** 195 Å is
+very slightly deeper than 304 and does not clear p = 0.05; 284 Å is very
+slightly *shallower* and marginally does, in the wrong direction. The one
+comparison that is unambiguous is between the two coronal channels — 284 is
+shallower than 195 at p ≈ 10⁻⁹ — and it says the hottest channel is the
+least useful of the three, not the most. The channels also largely agree
+with 304 on which pairs are separable (Spearman 0.65 for 195, 0.70 for 284),
+so they are carrying much the same structural information rather than new
+information.
+
+**One caveat in the other direction, and it is the interesting one.** For
+**12.6%** of pairs, the better of the two coronal channels beats 304 by more
+than 5 percentile points. So a hot channel helps a minority of blends
+substantially while helping the median blend not at all. Whether that
+minority is a physically distinct class — two separate coronal loop systems
+under one chromospheric envelope — or the tail of a noise distribution is
+**not answered here**, and it is the question a follow-up would ask.
+
+**Coverage.** These numbers are conditioned on the phase-1 mirror: **1201 /
+1165 / 1153** files at 304 / 195 / 284, 2011-02-24 to 2014-08-08, about
+**23% of a 6-hourly grid** over the window. Phase 2 extends that to the whole
+series and the tables carry their own coverage, so a re-run states what
+changed rather than quietly improving.
+
+
+
+**Only rank statistics cross, and no physical depth is quoted for 195 or 284
+under any framing.** An 8-bit product byte-scaled per frame preserves the
+order of intensities and nothing about their spacing.
+
+---
+
+## 8. What this says, and what it does not
+
+**It says**: of the four signals, **the spatial saddle at 304 Å is the only
+one that carries separation information**, and it carries it in rank units
+(AUC 0.98 against the matched different-envelope control, agreeing between
+the pooled and same-frame comparisons) and not in field units (0.58 for the
+same quantity in quiet-Sun units). Time dependence at 12 hours does not
+separate these pairs (0.21 σ against its own shuffle null). Differential
+motion does not clear its own scatter in three runs out of four at the spans
+available. And the hotter channels, which were the most plausible of the
+four *a priori*, buy **+0.19 percentile points at 195 Å (p = 0.08) and
+−0.20 at 284 Å** — nothing at the median, and more than 5 points for 12.6%
+of pairs.
+
+The negative results are worth as much as the positive one here, because
+each was a plausible route and each is now priced: a splitting rule does not
+need the time axis, does not need a kinematic model, and does not need a
+second channel. It needs the saddle, measured in ranks.
+
+**It does not say** that a saddle-based rule should be adopted, what depth it
+should use, or which cell it should run in. It cannot: every number above is
+measured against KMAS, KMAS is near-side only, and the near side rotates at
+hazard H1's period. A rule chosen by minimising blending would be a rule
+chosen by an observer-locked statistic.
+
+**Nor does it say the blending is wrong.** 304 Å plage is genuinely more
+extended than the sunspot groups inside it, and W4's 4.21 : 1 EUV-to-sunspot
+excess sits inside the published 2–5×. Splitting to match KMAS would make the
+EUV catalogue imitate a sunspot catalogue: a scientific choice, not a
+correction.
+
+**What it would cost.** Every candidate rule changes the detection rule, so
+the W3b gate would no longer transfer verbatim (PI decision D1,
+`verify_w4.py` check 7) and would have to be re-run — which is what W4
+stage 5's machinery now makes cheap — and KMAS recall would have to be
+re-measured for the new detector, because recall belongs to a detector and
+never to the data.
+
+## 9. Open, and recorded as open
+
+- Would Arm C work on the **long** runs rather than the median ones? A
+  5-day span cannot resolve 0.1 deg/day; a 12-day one can. The runs are in
+  `pairs_kinematic.parquet` with their spans.
+- What is the **12.6%** of pairs for which a coronal channel beats 304 by
+  more than 5 percentile points? Two separate loop systems under one
+  chromospheric envelope would look exactly like that, and so would noise.
+- Does the 6-hour PNG cadence reveal asynchrony that 12 hours misses? The
+  gate is passed, so the question is answerable; it needs Arm B re-run on the
+  PNG series.
+- Is the rank/field-unit split in Arm A a property of the conditioned field's
+  compressed upper tail, or of the saddle? A quantile-transformed field would
+  separate the two.
+- The far-side-deployable sub-blob position is **not measured here** and
+  needs sub-blob identity across epochs.
+
+## 10. How to reproduce
+
+```bash
+conda activate stereo-bfly
+python pipelines/probe_splitting_signals.py            # Arms A, B, C + controls
+python pipelines/harvest_pngs.py --phase 1 --detach    # the PNG mirror, part 1
+python pipelines/harvest_pngs.py --status
+python pipelines/probe_splitting_channels.py           # the gate, then Arm D
+python pipelines/harvest_pngs.py --phase 2 --detach    # the rest of the mirror
+python pipelines/verify_pngs.py                        # must report 0 bad
+python pipelines/make_splitting_figures.py             # s01-s07, light and dark
+```
+
+Figures: [`s01`](../results/figures/w6b/s01_depth_vs_control_light.png)
+depth against its matched control with the separation overlap beneath ·
+[`s02`](../results/figures/w6b/s02_arm_a_auc_light.png) every Arm A
+statistic as an AUC against each control ·
+[`s03`](../results/figures/w6b/s03_arm_c_kinematic_light.png) Arm C against
+its own scatter · [`s04`](../results/figures/w6b/s04_arm_b_shuffle_light.png)
+Arm B against the shuffle null ·
+[`s05`](../results/figures/w6b/s05_arm_b_growth_light.png) growth
+asynchrony, transients and the μ check ·
+[`s06`](../results/figures/w6b/s06_png_fits_gate_light.png) the
+PNG-against-FITS gate ·
+[`s07`](../results/figures/w6b/s07_temperature_sequence_light.png) the
+temperature sequence.
