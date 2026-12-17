@@ -843,8 +843,40 @@ preregistered:
     # because the conditioned field's upper tail is compressed.  Registering
     # the field-unit form as unlicensed is what stops a later reader
     # reaching for the number they would compute first.
-    statistic:               depth_aperture_pct
+    #
+    # RE-REGISTERED 2026-12-16, by the PI, after the first calibration
+    # halted at the transfer check.  The first version seeded the apertures
+    # at SUNSPOT-GROUP positions and had to be deployed between an object's
+    # own maxima -- two different statistics, and `min_peak_coincidence`
+    # read 0.0934 against a floor of 0.80.  That floor was MIS-SPECIFIED,
+    # not merely unmet: it asked a 1 deg aperture to contain the global peak
+    # of a basin far larger than itself.
+    #
+    # THE CHECK IS NOT BEING DROPPED BECAUSE IT FAILED.  Seeding the
+    # apertures on the maxima themselves makes the calibrated and the
+    # deployed statistic THE SAME OBJECT, so the transfer question is not
+    # evaded, it ceases to exist.  The new form is strictly stronger in the
+    # one way this project cares about: KMAS leaves the loop ENTIRELY.  It
+    # supplied the aperture positions before; now nothing about the rule --
+    # not the seeds, not the control, not the threshold -- touches the
+    # sunspot record, and the seeds exist on the FAR SIDE, where sunspot
+    # positions do not.  The first form's numbers are kept in
+    # docs/plans/splitting_rule.md section 10 and are not deleted.
+    statistic:               depth_maxima_pct
+    aperture_seeding:        persistent_maxima     # was: kmas_group_positions
     field_unit_form_licensed: false
+    # Which maxima count.  A full-frame sweep finds ~298 maxima a frame,
+    # nearly all noise; persistence inside the object's own footprint is
+    # what removes them.  The floor is a MULTIPLE OF THE FRAME'S QUIET SUN
+    # (hard rule 2), and 0.10 is the middle rung of the ladder
+    # probe_splitting_signals.py already reports (0.05, 0.10, 0.20) -- an
+    # existing ladder, not a number invented for this rule.
+    seed_persistence_quiet:  0.10
+    seed_min_sep_deg:        2.0        # as _w6b_common.SEED_MIN_SEP_DEG
+    # The transfer check is VACUOUS under this seeding and is recorded as
+    # such rather than silently removed.
+    transfer_required:       false
+    transfer_vacuous_because: calibrated_and_deployed_are_one_statistic
 
     # ---- the calibration set ----
     control:                 different_envelope
@@ -868,15 +900,22 @@ preregistered:
     threshold_pct:           null     # DERIVED.  Never edited by hand.
 
     # ---- what must hold for the rule to be DEPLOYABLE ----
-    # The threshold is calibrated on apertures placed at sunspot-group
-    # positions, but it must be applied to an EUV object's OWN maxima, on a
-    # far side where no such positions exist.  That transfer is an
-    # assumption and is measured, not assumed: on the co-envelope pairs, the
-    # aperture maximum must coincide with a persistent maximum, and the
-    # pairwise depth between those maxima must track the aperture depth.
-    transfer_check:
-      min_peak_coincidence:  0.80     # fraction of apertures whose max IS a maximum
-      min_depth_spearman:    0.80     # aperture depth against maxima depth
+    # SUPERSEDED by the re-registration above and KEPT, not deleted: a
+    # pre-registration that quietly loses the check it failed is not a
+    # pre-registration.  These floors applied to `depth_aperture_pct`, whose
+    # calibration is recorded in the plan's section 10; under
+    # `depth_maxima_pct` there are no two statistics to compare.
+    superseded_transfer_check:
+      applied_to:            depth_aperture_pct
+      min_peak_coincidence:  0.80     # MEASURED 0.0934 -- the floor was wrong
+      min_depth_spearman:    0.80     # measured 0.8880 -- this half passed
+      verdict:               mis_specified_not_unmet
+    # The guard that REPLACES it.  The new risk is not transfer, it is that
+    # a maxima-seeded rule shatters an object into noise fragments -- which
+    # probe_fragmentation.py showed reports blending near zero while
+    # DELETING the science.  theta must be computed on enough control pairs
+    # to mean anything, and the fragmentation it implies is reported.
+    control_min_n:           500
     # An observer-locked threshold would be H1 in the object definition.
     # theta recomputed inside mu bins must stay within this fraction of the
     # pooled value, or the rule is mu-dependent and does not proceed.

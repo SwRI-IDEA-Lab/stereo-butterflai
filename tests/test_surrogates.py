@@ -235,3 +235,35 @@ def test_a_raw_row_is_unmoved_by_being_given_its_own_denominator():
     st2, _ = LK.leakage_profile(v, lon, l0, rot, n_shuffle=20, seed=3,
                                 reference_mean=st["mean_bin"])
     assert np.isclose(st2["frac_m_ref"], st["frac_m"])
+
+
+def test_the_binned_matcher_is_bit_identical_to_the_scan_it_replaced():
+    """A speed-up may not be a change of answer.
+
+    `calibrate_splitting_rule.matched_control` bins the control on
+    (separation, mu) because the pairwise scan is O(n_signal x n_control)
+    and does not finish at 143k x 160k.  Bins of exactly one tolerance mean
+    every match lies in one of 3 x 3 neighbouring bins, so the candidate
+    set is EXACT -- and sorting the candidates makes the random draw
+    reproducible too.  This asserts both.
+    """
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "pipelines"))
+    import pandas as pd
+    import calibrate_splitting_rule as C
+
+    rng = np.random.default_rng(5)
+    n, m = 400, 3000
+    sig = pd.DataFrame({"sep_deg": rng.uniform(2, 40, n),
+                        "mu_a": rng.uniform(0.3, 1.0, n),
+                        "mu_b": rng.uniform(0.3, 1.0, n)})
+    de = pd.DataFrame({"sep_deg": rng.uniform(2, 40, m),
+                       "mu_a": rng.uniform(0.3, 1.0, m),
+                       "mu_b": rng.uniform(0.3, 1.0, m),
+                       "d": rng.gamma(2.0, 8.0, m)})
+    kw = dict(sep_tol=1.5, mu_tol=0.05, seed=11, stat="d")
+    fast = C.matched_control(sig, de, **kw)
+    slow = C._matched_slow(sig, de, **kw)
+    assert fast.size == slow.size > 50
+    assert np.array_equal(fast, slow), "the binned matcher changed the answer"

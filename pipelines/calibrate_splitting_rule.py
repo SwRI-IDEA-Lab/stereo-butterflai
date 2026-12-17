@@ -41,13 +41,15 @@ from _w6b_common import probe_dir                                 # noqa: E402
 
 SPATIAL = "pairs_spatial.parquet"
 CONTROLS = "pairs_controls.parquet"
+MAXIMA = "maxima_pairs.parquet"
 OUT = "splitting_calibration.parquet"
 MANIFEST = "splitting_calibration.json"
 
 
 # ----------------------------------------------------------- the matching
 def matched_control(sig: pd.DataFrame, de: pd.DataFrame, *,
-                    sep_tol: float, mu_tol: float, seed: int) -> np.ndarray:
+                    sep_tol: float, mu_tol: float, seed: int,
+                    stat: str = "depth_aperture_pct") -> np.ndarray:
     """One control row per signal row, drawn at random among the matches.
 
     The same construction `probe_splitting_signals.summarise` used for the
@@ -59,7 +61,52 @@ def matched_control(sig: pd.DataFrame, de: pd.DataFrame, *,
     rng = np.random.default_rng(seed)
     dsep = de.sep_deg.to_numpy(dtype=float)
     dmu = 0.5 * (de.mu_a.to_numpy(dtype=float) + de.mu_b.to_numpy(dtype=float))
-    col = de.depth_aperture_pct.to_numpy(dtype=float)
+    col = de[stat].to_numpy(dtype=float)
+    ssep = sig.sep_deg.to_numpy(dtype=float)
+    smu = 0.5 * (sig.mu_a.to_numpy(dtype=float)
+                 + sig.mu_b.to_numpy(dtype=float))
+
+    # Binned, not scanned.  The pairwise scan is O(n_signal x n_control),
+    # which at 143k x 160k does not finish.  Bins of exactly one tolerance
+    # mean every match lies in one of 3 x 3 neighbouring bins, so the
+    # candidate set is EXACT once filtered -- a speed-up, not an
+    # approximation.  `_matched_slow` is kept so a test can prove it.
+    bs = np.floor(dsep / sep_tol).astype(np.int64)
+    bm = np.floor(dmu / mu_tol).astype(np.int64)
+    buckets: dict = {}
+    for k, key in enumerate(zip(bs.tolist(), bm.tolist())):
+        buckets.setdefault(key, []).append(k)
+    buckets = {k: np.asarray(v) for k, v in buckets.items()}
+
+    qs = np.floor(ssep / sep_tol).astype(np.int64)
+    qm = np.floor(smu / mu_tol).astype(np.int64)
+    out = []
+    for n in range(len(ssep)):
+        cand = [buckets[(qs[n] + i, qm[n] + j)]
+                for i in (-1, 0, 1) for j in (-1, 0, 1)
+                if (qs[n] + i, qm[n] + j) in buckets]
+        if not cand:
+            continue
+        w = np.concatenate(cand)
+        ok = ((np.abs(dsep[w] - ssep[n]) <= sep_tol)
+              & (np.abs(dmu[w] - smu[n]) <= mu_tol))
+        # SORTED: the buckets are concatenated in bucket order, the scan
+        # walks the control table in row order, and `rng.integers` would
+        # otherwise pick a different element of the SAME candidate set.
+        # Sorting makes the two bit-identical and the draw reproducible.
+        w = np.sort(w[ok])
+        if w.size:
+            out.append(col[w[int(rng.integers(w.size))]])
+    v = np.asarray(out, dtype=float)
+    return v[np.isfinite(v)]
+
+
+def _matched_slow(sig, de, *, sep_tol, mu_tol, seed, stat):
+    """The O(n*m) scan the binned matcher replaced.  Reference only."""
+    rng = np.random.default_rng(seed)
+    dsep = de.sep_deg.to_numpy(dtype=float)
+    dmu = 0.5 * (de.mu_a.to_numpy(dtype=float) + de.mu_b.to_numpy(dtype=float))
+    col = de[stat].to_numpy(dtype=float)
     out = []
     for r in sig.itertuples(index=False):
         ok = ((np.abs(dsep - r.sep_deg) <= sep_tol)
@@ -72,7 +119,8 @@ def matched_control(sig: pd.DataFrame, de: pd.DataFrame, *,
 
 
 def theta_from(sig: pd.DataFrame, de: pd.DataFrame, cfg: dict,
-               *, n_resample: int | None = None) -> tuple[float, float, int]:
+               *, n_resample: int | None = None,
+               stat: str | None = None) -> tuple[float, float, int]:
     """``(theta, sd across draws, n per draw)``.
 
     The draw is a nuisance parameter, so it is averaged out rather than
@@ -85,7 +133,8 @@ def theta_from(sig: pd.DataFrame, de: pd.DataFrame, cfg: dict,
     for s in range(n):
         v = matched_control(sig, de, sep_tol=float(cfg["match_sep_deg"]),
                             mu_tol=float(cfg["match_mu"]),
-                            seed=int(cfg["seed"]) + s)
+                            seed=int(cfg["seed"]) + s,
+                            stat=stat or cfg["statistic"])
         if v.size < 100:
             continue
         th.append(float(np.percentile(v, q)))
@@ -120,14 +169,28 @@ def main() -> int:
           f"agreement_is_outcome {reg['agreement_is_outcome']}")
     print(f"  registered threshold_pct: {reg['threshold_pct']}")
 
-    sp = pd.read_parquet(probe_dir() / SPATIAL)
-    ct = pd.read_parquet(probe_dir() / CONTROLS)
-    sig = sp[sp.set_tag == tag].dropna(subset=[stat, "sep_deg",
-                                               "mu_a", "mu_b"])
-    de = ct[(ct.set_tag == tag)
-            & (ct.control == reg["control"])].reset_index(drop=True)
-    print(f"\n  co-envelope pair-epochs {len(sig)}, "
-          f"different-envelope control rows {len(de)}")
+    seeding = reg.get("aperture_seeding", "kmas_group_positions")
+    if seeding == "persistent_maxima":
+        # The RE-REGISTERED form: both classes come from one product and
+        # KMAS is not read at all.  `within` are the candidate splits,
+        # `cross` are known-separate by the detector's own connectivity.
+        mp_ = pd.read_parquet(probe_dir() / MAXIMA)
+        sig = mp_[mp_.klass == "within"].dropna(
+            subset=[stat, "sep_deg", "mu_a", "mu_b"]).reset_index(drop=True)
+        de = mp_[mp_.klass == "cross"].dropna(
+            subset=[stat, "sep_deg", "mu_a", "mu_b"]).reset_index(drop=True)
+        print(f"\n  seeding      {seeding} -- KMAS IS NOT READ")
+        print(f"  within-object pairs {len(sig)}, cross-object control "
+              f"{len(de)}, over {mp_.frame_index.nunique()} frames")
+    else:
+        sp = pd.read_parquet(probe_dir() / SPATIAL)
+        ct = pd.read_parquet(probe_dir() / CONTROLS)
+        sig = sp[sp.set_tag == tag].dropna(subset=[stat, "sep_deg",
+                                                   "mu_a", "mu_b"])
+        de = ct[(ct.set_tag == tag)
+                & (ct.control == reg["control"])].reset_index(drop=True)
+        print(f"\n  co-envelope pair-epochs {len(sig)}, "
+              f"different-envelope control rows {len(de)}")
 
     print("\n" + "=" * 72)
     print("1.  theta: the depth at which 5% of KNOWN-SEPARATE pairs merge")
@@ -184,61 +247,83 @@ def main() -> int:
     print("\n" + "=" * 72)
     print("3.  TRANSFER: is the calibrated statistic the DEPLOYED one?")
     print("=" * 72)
-    tc = reg["transfer_check"]
-    have = {"depth_peak_pct", "apmax_is_peak_a", "apmax_is_peak_b"} <= set(sp)
-    if not have:
-        print("  pairs_spatial.parquet predates the deployable columns.")
-        print("  Re-run `python pipelines/probe_splitting_signals.py` -- the "
-              "columns are\n  ADDITIVE (depth_peak_pct, apmax_is_peak_*) and "
-              "change no published number.")
-        print("  TRANSFER CHECK: NOT RUN -> no threshold is written.")
+    if not reg.get("transfer_required", True):
+        print("  VACUOUS BY RE-REGISTRATION, not waived.  The apertures are "
+              "seeded ON the\n  maxima, so the calibrated and the deployed "
+              "statistic are ONE object and\n  there is nothing to transfer "
+              "between.  The superseded floors and what they\n  measured "
+              "are kept in config under `superseded_transfer_check`:")
+        sc = reg["superseded_transfer_check"]
+        print(f"    applied to {sc['applied_to']}: coincidence floor "
+              f"{sc['min_peak_coincidence']} (measured 0.0934), "
+              f"Spearman floor\n    {sc['min_depth_spearman']} "
+              f"(measured 0.8880) -- verdict {sc['verdict']}")
+        same = float(sig.same_peak.mean()) if "same_peak" in sig else float("nan")
+        print(f"  both seeds on ONE maximum: {same:.4f} (should be ~0 when "
+              f"the seeds ARE maxima)")
         coinc = rho = float("nan")
-        tr_ok = False
+        tr_ok = True
+        n_ctl_min = int(reg.get("control_min_n", 0))
+        print(f"\n  the guard that REPLACES it: control pairs available "
+              f"{len(de)} against a\n  registered floor of {n_ctl_min} "
+              f"-- {'ok' if len(de) >= n_ctl_min else 'TOO FEW'}")
+        tr_ok = tr_ok and len(de) >= n_ctl_min
     else:
-        both = sig.apmax_is_peak_a.to_numpy(dtype=bool) & \
-            sig.apmax_is_peak_b.to_numpy(dtype=bool)
-        coinc = float(both.mean())
-        m = np.isfinite(sig[stat].to_numpy(dtype=float)) & \
-            np.isfinite(sig.depth_peak_pct.to_numpy(dtype=float))
-        x = sig[stat].to_numpy(dtype=float)[m]
-        y = sig.depth_peak_pct.to_numpy(dtype=float)[m]
-        rho = float(np.corrcoef(_rank(x), _rank(y))[0, 1]) if m.sum() > 10 \
-            else float("nan")
-        same = float(sig.same_peak.mean())
-        print(f"  aperture maximum IS the basin's peak, both apertures: "
-              f"{coinc:.4f}  (floor {tc['min_peak_coincidence']})")
-        print(f"  aperture depth against MAXIMA depth, Spearman: {rho:.4f}  "
-              f"(floor {tc['min_depth_spearman']}, n={int(m.sum())})")
-        print(f"  both groups on ONE maximum (no pair to split at): "
-              f"{same:.4f}")
-        tr_ok = (coinc >= float(tc["min_peak_coincidence"])
-                 and rho >= float(tc["min_depth_spearman"]))
-        print(f"  transfer check: {'PASS' if tr_ok else 'FAIL'}")
+        tc = reg["transfer_check"]
+        have = {"depth_peak_pct", "apmax_is_peak_a", "apmax_is_peak_b"} <= set(sp)
+        if not have:
+            print("  pairs_spatial.parquet predates the deployable columns.")
+            print("  Re-run `python pipelines/probe_splitting_signals.py` -- the "
+                  "columns are\n  ADDITIVE (depth_peak_pct, apmax_is_peak_*) and "
+                  "change no published number.")
+            print("  TRANSFER CHECK: NOT RUN -> no threshold is written.")
+            coinc = rho = float("nan")
+            tr_ok = False
+        else:
+            both = sig.apmax_is_peak_a.to_numpy(dtype=bool) & \
+                sig.apmax_is_peak_b.to_numpy(dtype=bool)
+            coinc = float(both.mean())
+            m = np.isfinite(sig[stat].to_numpy(dtype=float)) & \
+                np.isfinite(sig.depth_peak_pct.to_numpy(dtype=float))
+            x = sig[stat].to_numpy(dtype=float)[m]
+            y = sig.depth_peak_pct.to_numpy(dtype=float)[m]
+            rho = float(np.corrcoef(_rank(x), _rank(y))[0, 1]) if m.sum() > 10 \
+                else float("nan")
+            same = float(sig.same_peak.mean())
+            print(f"  aperture maximum IS the basin's peak, both apertures: "
+                  f"{coinc:.4f}  (floor {tc['min_peak_coincidence']})")
+            print(f"  aperture depth against MAXIMA depth, Spearman: {rho:.4f}  "
+                  f"(floor {tc['min_depth_spearman']}, n={int(m.sum())})")
+            print(f"  both groups on ONE maximum (no pair to split at): "
+                  f"{same:.4f}")
+            tr_ok = (coinc >= float(tc["min_peak_coincidence"])
+                     and rho >= float(tc["min_depth_spearman"]))
+            print(f"  transfer check: {'PASS' if tr_ok else 'FAIL'}")
 
-        # ---- 3b.  REPORTED, NOT THE REGISTERED CHECK, DECIDES NOTHING ----
-        # The question the registered check was a proxy for: applied at
-        # theta, do the two forms make the SAME call?  That is the
-        # operational quantity, and it is printed here so the failure above
-        # can be diagnosed rather than merely obeyed.  It does not enter
-        # `tr_ok` and it must not be substituted for the registered check --
-        # that would be choosing the statistic after seeing the answer.
-        da = x >= theta
-        dp = y >= theta
-        ratio = (sig.apmax_a.to_numpy(dtype=float)
-                 / sig.peak_a_value.to_numpy(dtype=float))
-        print(f"\n  reported, decides nothing:")
-        print(f"    same split/no-split call at theta: "
-              f"{float(np.mean(da == dp)):.4f} "
-              f"(aperture splits {float(da.mean()):.4f}, peak form "
-              f"{float(dp.mean()):.4f})")
-        print(f"    aperture max / basin peak value, median "
-              f"{float(np.nanmedian(ratio)):.4f}  -- the basin's peak is "
-              f"usually OUTSIDE\n    the 1 deg aperture, which is why exact "
-              f"coincidence is rare: {float(sig.apmax_is_peak_a.mean()):.4f} "
-              f"and {float(sig.apmax_is_peak_b.mean()):.4f} singly, "
-              f"{coinc:.4f} jointly.")
-        print(f"    median persistent maxima per frame: "
-              f"{float(sig.n_max_total.median()):.0f}")
+            # ---- 3b.  REPORTED, NOT THE REGISTERED CHECK, DECIDES NOTHING ----
+            # The question the registered check was a proxy for: applied at
+            # theta, do the two forms make the SAME call?  That is the
+            # operational quantity, and it is printed here so the failure above
+            # can be diagnosed rather than merely obeyed.  It does not enter
+            # `tr_ok` and it must not be substituted for the registered check --
+            # that would be choosing the statistic after seeing the answer.
+            da = x >= theta
+            dp = y >= theta
+            ratio = (sig.apmax_a.to_numpy(dtype=float)
+                     / sig.peak_a_value.to_numpy(dtype=float))
+            print(f"\n  reported, decides nothing:")
+            print(f"    same split/no-split call at theta: "
+                  f"{float(np.mean(da == dp)):.4f} "
+                  f"(aperture splits {float(da.mean()):.4f}, peak form "
+                  f"{float(dp.mean()):.4f})")
+            print(f"    aperture max / basin peak value, median "
+                  f"{float(np.nanmedian(ratio)):.4f}  -- the basin's peak is "
+                  f"usually OUTSIDE\n    the 1 deg aperture, which is why exact "
+                  f"coincidence is rare: {float(sig.apmax_is_peak_a.mean()):.4f} "
+                  f"and {float(sig.apmax_is_peak_b.mean()):.4f} singly, "
+                  f"{coinc:.4f} jointly.")
+            print(f"    median persistent maxima per frame: "
+                  f"{float(sig.n_max_total.median()):.0f}")
 
     print("\n" + "=" * 72)
     print("4.  verdict")

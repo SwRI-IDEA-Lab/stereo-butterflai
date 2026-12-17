@@ -1,14 +1,19 @@
 # Pre-registration: the saddle splitting rule
 
-> ## OUTCOME, 2026-12-16: θ = 11.19, and the pre-registration STOPPED.
+> ## OUTCOME: TWO calibrations, TWO halts, and NO threshold written.
 >
-> The threshold was derived and **not written**. §6's μ check passed; §5's
-> transfer check **failed** — and its two halves disagree with each other,
-> which points at the check rather than at the transfer. See §10.
-> `preregistered.splitting.threshold_pct` is still `null`, and whether to
-> re-specify `min_peak_coincidence` is a re-registration and the PI's.
+> **Attempt 1** (§10), apertures at sunspot-group positions: θ = 11.19, μ
+> check **passed**, transfer check **failed** at a floor that was
+> mis-specified rather than unmet.
+>
+> **Attempt 2** (§11), re-registered by the PI with apertures seeded on the
+> object's own **persistent maxima**: the transfer problem is **gone by
+> construction** — and the μ check now **fails for real**. θ runs 2.92 at
+> μ 0.3–0.5 to 4.67 at μ 0.85–1.0.
+>
+> `preregistered.splitting.threshold_pct` is still `null`.
 
-**Status: REGISTERED; CALIBRATED; HALTED AT THE TRANSFER CHECK.** `preregistered.splitting.threshold_pct`
+**Status: REGISTERED TWICE; CALIBRATED TWICE; HALTED BOTH TIMES.** `preregistered.splitting.threshold_pct`
 is `null` in this commit. Every quantity that determines it is registered here
 and in `config/project.yaml`; the number is derived by
 `pipelines/calibrate_splitting_rule.py` in the next commit, and may never be
@@ -231,3 +236,88 @@ project has twice refused. Re-specifying the check after seeing it fail is a
    is a lower bound; the PI may judge it not worth a gate re-run.
 
 Nothing here is adopted, and `threshold_pct` is still `null`.
+
+---
+
+## 11. Re-registration and second calibration — maxima-seeded apertures
+
+**PI direction, 2026-12-16**, taking §10.5's option 2. The apertures are
+seeded on the object's own persistent maxima rather than on sunspot-group
+positions, so the calibrated and the deployed statistic become **one
+object** and the transfer question ceases to exist rather than being
+evaded. The superseded floors and what they measured are **kept** in config
+under `superseded_transfer_check`.
+
+The new form is strictly stronger in the way this project cares about:
+**KMAS leaves the loop entirely.** It supplied the aperture positions
+before; now nothing about the rule — not the seeds, not the control, not the
+threshold — touches the sunspot record, and the seeds exist on the **far
+side**, where sunspot positions do not.
+
+| | |
+|---|---|
+| statistic | `depth_maxima_pct` |
+| seeds | persistence ≥ **0.10 × the frame's quiet Sun**, measured inside the object's own footprint — the middle rung of the ladder `probe_splitting_signals.py` already reports |
+| signal | pairs of maxima **within** one object — the candidate splits |
+| control | pairs of maxima in **different** objects — known-separate by the detector's own connectivity |
+| measurement | `pipelines/measure_maxima_pairs.py`, 400 evenly-spaced two-observer frames, **143 242 within / 160 000 cross** |
+
+### 11.1 The transfer problem is gone
+
+`same_peak` = **0.0000**: when the seeds *are* the maxima, no pair ever
+shares one. There are no two statistics left to compare.
+
+### 11.2 θ = 4.0123, and the yield is much larger
+
+sd **0.0444** over 60 draws, matched control n = 142 489. **46.48%** of
+within-object maxima pairs clear θ, against the aperture form's 16.57% —
+a far more aggressive rule.
+
+### 11.3 μ check: **FAIL**, and this one is real
+
+| μ | n signal | n control | θ | deviation |
+|---|---:|---:|---:|---:|
+| 0.30–0.50 | 14 045 | 7 842 | 2.918 | **+27.3%** |
+| 0.50–0.70 | 29 809 | 36 891 | 3.367 | +16.1% |
+| 0.70–0.85 | 40 119 | 67 467 | 3.060 | **+23.7%** |
+| 0.85–1.00 | 55 240 | 46 900 | 4.665 | +16.3% |
+
+**This is not a mis-specified floor.** The 20% tolerance is achievable —
+the aperture form met it at a worst deviation of 11.3%. This form misses it
+in two bins, and θ swings **52% between adjacent bins** (3.060 → 4.665).
+
+**Why the first form passed and this one fails** is the interesting part.
+Sunspot positions are fixed physical locations, so an aperture depth is
+measured at the same places whatever the viewing angle. *Which maxima are
+resolvable* is not: foreshortening merges structures near the limb, so the
+object's own topology — and therefore the depth distribution the threshold
+is a percentile of — **depends on where the observer was**.
+
+An aggressive rule (46% of pairs) whose threshold varies with μ would split
+more near disc centre than near the limb, writing a longitude-dependent
+object definition into the catalogue. That is hazard H1 in the object
+definition, and it is exactly what this check was registered to catch.
+
+**No threshold is written, and the tolerance was not relaxed.**
+
+### 11.4 Where this leaves the rule
+
+Three options, none taken:
+
+1. **A per-μ-bin θ**, as a *median lookup with no functional form* — which
+   is precisely what `track/drift_mu.py` already does to remove the μ
+   systematic from the drift, and which the project has accepted once. It
+   would be a third re-registration.
+2. **Go back to the aperture form** (§10) and re-specify
+   `min_peak_coincidence` instead — it passed μ-flatness, and its failure
+   was a bad floor rather than a bad rule.
+3. **Stop.** Two honest attempts have each hit a registered guard. The
+   saddle separates (AUC 0.9835) but no threshold derived from it has yet
+   survived both checks at once.
+
+My reading: option 1 is the only one with a precedent in this repo, and
+option 2 is the only one where a check is known to be achievable. Option 3
+is not obviously wrong — nothing so far says the rule is *needed*, only
+that blending is large.
+
+**Nothing is adopted and `threshold_pct` is still `null`.**

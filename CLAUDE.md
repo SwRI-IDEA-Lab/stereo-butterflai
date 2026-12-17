@@ -289,6 +289,9 @@ pipelines/
   probe_splitting_nulls.py   the 6-h tail against three AUTOCORRELATION-
                              PRESERVING nulls (D33).  Section 0 calibrates
                              every null on data built to have no signal
+  measure_maxima_pairs.py    saddle depths between an object's OWN maxima.
+                             KMAS IS NOT READ -- seeds, control and threshold
+                             are all EUV, and maxima exist on the FAR SIDE
   calibrate_splitting_rule.py  the pre-registered saddle threshold, derived
                              from the CONTROL alone.  REFUSES to write one if
                              the transfer or mu check fails -- see
@@ -322,8 +325,8 @@ data/ output/                gitignored, on /d0
 [w5-tracking.md](docs/results/w5-tracking.md)
 and [w6-crosslink.md](docs/results/w6-crosslink.md).
 
-> ### THE SPLITTING RULE IS PRE-REGISTERED, CALIBRATED, AND HALTED.
-> ### theta = 11.19, mu PASSES, the TRANSFER CHECK FAILS, nothing is written.
+> ### THE SPLITTING RULE: REGISTERED TWICE, CALIBRATED TWICE, HALTED TWICE.
+> ### No threshold is written.  Attempt 1 failed TRANSFER, attempt 2 failed mu.
 >
 > `docs/plans/splitting_rule.md`, registered in `ffbcac5` with
 > `threshold_pct: null` **before the number existed** -- W3b's pattern
@@ -356,10 +359,42 @@ and [w6-crosslink.md](docs/results/w6-crosslink.md).
 >
 > **THE FLOOR WAS MIS-SPECIFIED, AND IT WAS NOT LOWERED.** I registered a
 > check without first testing it was achievable; that is my error and it is
-> `verify_pngs.py`'s first version again. Re-specifying a registered check
-> after seeing it fail is a **RE-REGISTRATION and the PI's**, so
-> `threshold_pct` is still `null` and the rule is not deployed. Three ways
-> forward are written down in the plan's section 10.5 and none is taken.
+> `verify_pngs.py`'s first version again.
+>
+> ### ATTEMPT 2, re-registered by the PI: MAXIMA-SEEDED apertures.
+>
+> The apertures are seeded on the object's OWN persistent maxima
+> (persistence >= 0.10 x quiet Sun, the middle rung of an existing ladder),
+> so calibrated and deployed are **ONE statistic** and the transfer question
+> ceases to exist rather than being evaded. **`same_peak` = 0.0000**,
+> exactly as predicted. The superseded floors are KEPT in config under
+> `superseded_transfer_check` -- a pre-registration that quietly loses the
+> check it failed is not one. **KMAS leaves the loop ENTIRELY**: not the
+> seeds, not the control, not the threshold -- and the seeds exist on the
+> FAR SIDE, where sunspot positions do not.
+>
+> `measure_maxima_pairs.py`, 400 evenly-spaced two-observer frames,
+> **143 242 within-object / 160 000 cross-object pairs**.
+> **theta = 4.0123, sd 0.0444**, and **46.48%** of within-object pairs clear
+> it against the aperture form's 16.57% -- a far more aggressive rule.
+>
+> **AND THE mu CHECK NOW FAILS FOR REAL.** theta runs **2.918 (mu 0.3-0.5),
+> 3.367, 3.060, 4.665 (mu 0.85-1.0)** -- two bins outside the registered
+> 20%, and a **52% swing between ADJACENT bins**. This is not a
+> mis-specified floor: the aperture form met the same tolerance at 11.3%.
+> **Sunspot positions are fixed physical places; WHICH MAXIMA ARE
+> RESOLVABLE IS NOT.** Foreshortening merges structures near the limb, so
+> the object's own topology -- and the depth distribution the threshold is a
+> percentile of -- depends on where the observer was. An aggressive rule
+> with a mu-dependent threshold would split more near disc centre than near
+> the limb: H1 written into the object definition, which is what the check
+> exists to catch.
+>
+> **The tolerance was NOT relaxed and `threshold_pct` is still `null`.**
+> Plan section 11.4 writes down three ways forward -- a per-mu-bin median
+> lookup (the pattern `track/drift_mu.py` already uses), going back to the
+> aperture form with a re-specified coincidence floor, or stopping -- and
+> takes none. **Two honest attempts have each hit a registered guard.**
 >
 > The probe re-run that produced the deployable columns left **every
 > pre-existing column bit-identical** in all three products; it added five
@@ -428,7 +463,7 @@ and [w6-crosslink.md](docs/results/w6-crosslink.md).
 > **3160 blended pair-epochs, 1199 pair-runs, 29 928 control rows**, over the
 > product set and the promoted set as a partial answer key.
 > `verify_pngs.py` **15 checks, 0 failed** over the complete 15 536-file PNG
-> mirror; **410 tests pass**; `verify_w4.py` 50/0, `verify_w5.py` 37/0 and
+> mirror; **411 tests pass**; `verify_w4.py` 50/0, `verify_w5.py` 37/0 and
 > `verify_w6.py` **48/0** still pass -- the probe staled nothing.
 >
 > **Arm A (spatial topology) separates; Arms B and C do not.** Against the
@@ -1093,6 +1128,7 @@ python pipelines/probe_splitting_cadence.py  # Arm B at 6 h, gated on the same
 python pipelines/probe_splitting_nulls.py    # the tail, against 3 nulls (D33)
 python pipelines/check_leakage_null.py       # is W6's leakage null a null? (D34)
 python pipelines/probe_kmas_agreement.py     # recall AND blending, all 12 cells
+python pipelines/measure_maxima_pairs.py     # maxima-seeded pairs; KMAS not read
 python pipelines/calibrate_splitting_rule.py # theta from the control; may write NOTHING
 python pipelines/verify_pngs.py              # the PNG mirror; must be 0 bad
 bash   pipelines/run_w5.sh --detach          # the whole W5 chain, survives a disconnect

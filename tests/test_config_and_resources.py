@@ -423,7 +423,12 @@ def test_only_the_rank_form_of_the_saddle_depth_is_licensed(tmp_path):
     that does not separate, so the config refuses to license it.
     """
     sp = load_config().preregistered.splitting
-    assert sp["statistic"] == "depth_aperture_pct"
+    # The NAME may change under re-registration (it did, 2026-12-16:
+    # depth_aperture_pct -> depth_maxima_pct).  What may not change is that
+    # the registered statistic is a WITHIN-FRAME PERCENTILE, and that the
+    # field-unit form stays unlicensed.
+    assert sp["statistic"].endswith("_pct"), \
+        f"{sp['statistic']} is not a rank statistic"
     assert sp["field_unit_form_licensed"] is False
     _rejects(tmp_path, "field_unit_form_licensed", True,
              "field_unit_form_licensed")
