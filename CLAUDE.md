@@ -29,6 +29,7 @@ butterflai2. The scientific plan is [OUTLINE.md](OUTLINE.md) — **read §3
 | [docs/results/w6-crosslink.md](docs/results/w6-crosslink.md) | **the W6 results report**: the KMAS cross-link, the recurrence table, the score, and **§2, defect D29 and the corrected recall** |
 | [docs/plans/w6.md](docs/plans/w6.md) | the W6 plan, written before the code, with the PI's four decisions of 2026-12-16 |
 | [docs/notes/splitting_signals.md](docs/notes/splitting_signals.md) | **the splitting diagnostic**: which signal could separate two sunspot groups inside one EUV object. Arm A (the saddle) carries it, Arms B and C do not at the spans available, the PNG gate passes. **Not a pre-registration** |
+| [docs/plans/splitting_rule.md](docs/plans/splitting_rule.md) | **the splitting rule's PRE-REGISTRATION**, and §10 its outcome: theta = 11.19, mu check passes, **the transfer check FAILS and no threshold is written** |
 | [docs/notes/kmas_agreement.md](docs/notes/kmas_agreement.md) | **where the two catalogues disagree**: the miss is half SMALL and half FAINT, the ladder's recall ceiling is +0.041, and the two detectors occupy DISJOINT corners of the recall/blending plane. **Names no cell** |
 | [docs/notes/fragmentation.md](docs/notes/fragmentation.md) | **answered by W5**: blended envelopes merge/split ~2x as often and live 3 nodes against 9, and 72% resolve into separate promoted tracks. Still not a splitting rule -- that would be a pre-registration |
 | `research_notes/STEREO EUV active region tracking/` | what was measured first-hand during scoping |
@@ -288,6 +289,10 @@ pipelines/
   probe_splitting_nulls.py   the 6-h tail against three AUTOCORRELATION-
                              PRESERVING nulls (D33).  Section 0 calibrates
                              every null on data built to have no signal
+  calibrate_splitting_rule.py  the pre-registered saddle threshold, derived
+                             from the CONTROL alone.  REFUSES to write one if
+                             the transfer or mu check fails -- see
+                             docs/plans/splitting_rule.md
   probe_kmas_agreement.py    where EUV and the sunspot record disagree, in
                              BOTH directions, over all 12 cells.  DIAGNOSTIC,
                              SELECTS NOTHING -- see docs/notes/kmas_agreement.md
@@ -316,6 +321,49 @@ data/ output/                gitignored, on /d0
 [w4-detection.md](docs/results/w4-detection.md),
 [w5-tracking.md](docs/results/w5-tracking.md)
 and [w6-crosslink.md](docs/results/w6-crosslink.md).
+
+> ### THE SPLITTING RULE IS PRE-REGISTERED, CALIBRATED, AND HALTED.
+> ### theta = 11.19, mu PASSES, the TRANSFER CHECK FAILS, nothing is written.
+>
+> `docs/plans/splitting_rule.md`, registered in `ffbcac5` with
+> `threshold_pct: null` **before the number existed** -- W3b's pattern
+> (`2fb2eeb`). `config._validate` REFUSES a config with
+> `may_use_kmas: true`, `field_unit_form_licensed: true`, or either
+> `requires_*_rerun: false`; five tests pin it, one of them asserting all
+> seven published section hashes are unmoved. **Adding the block moved ZERO
+> section hashes**; the config hash moved `13856bb5 -> b90dfcdb`, which is
+> the pre-registration record.
+>
+> **CALIBRATED ON THE CONTROL, NEVER ON KMAS.** The different-envelope
+> control's verdict comes from the detector's OWN connectivity; KMAS
+> supplies only where the apertures sit. **theta = 11.1896 percentile
+> points, sd 0.0927** over 60 matching draws (matched control n = 2610), the
+> depth at which 5% of KNOWN-SEPARATE pairs would be called one region.
+> **16.57%** of co-envelope pair-epochs clear it -- and that is a **LOWER
+> BOUND**: the control's pairs are separated by QUIET SUN, so the rule
+> under-splits by construction and cannot manufacture a split.
+>
+> **mu check PASSES**: theta per mu bin runs 10.41-12.45, worst deviation
+> +11.3% against a registered 20%. The threshold is not observer-locked.
+>
+> **TRANSFER CHECK FAILS, and its two halves DISAGREE.**
+> `min_depth_spearman` passes at **0.8880** (floor 0.80);
+> `min_peak_coincidence` fails at **0.0934** (floor 0.80). Reported and
+> deciding nothing: at theta the aperture and maxima forms make the **SAME
+> call for 97.78%** of pair-epochs, and the aperture max is a median
+> **0.8176** of its basin's peak with ~**298** maxima per frame -- a 1 deg
+> aperture inside a far larger basin can rarely BE that basin's global peak.
+>
+> **THE FLOOR WAS MIS-SPECIFIED, AND IT WAS NOT LOWERED.** I registered a
+> check without first testing it was achievable; that is my error and it is
+> `verify_pngs.py`'s first version again. Re-specifying a registered check
+> after seeing it fail is a **RE-REGISTRATION and the PI's**, so
+> `threshold_pct` is still `null` and the rule is not deployed. Three ways
+> forward are written down in the plan's section 10.5 and none is taken.
+>
+> The probe re-run that produced the deployable columns left **every
+> pre-existing column bit-identical** in all three products; it added five
+> and lost none.
 
 > ### AGREEMENT WITH THE SUNSPOTS: the miss is HALF SMALL, HALF FAINT, and
 > ### the ceiling is +0.041 recall.  No cell is named, and none may be.
@@ -380,7 +428,7 @@ and [w6-crosslink.md](docs/results/w6-crosslink.md).
 > **3160 blended pair-epochs, 1199 pair-runs, 29 928 control rows**, over the
 > product set and the promoted set as a partial answer key.
 > `verify_pngs.py` **15 checks, 0 failed** over the complete 15 536-file PNG
-> mirror; **405 tests pass**; `verify_w4.py` 50/0, `verify_w5.py` 37/0 and
+> mirror; **410 tests pass**; `verify_w4.py` 50/0, `verify_w5.py` 37/0 and
 > `verify_w6.py` **48/0** still pass -- the probe staled nothing.
 >
 > **Arm A (spatial topology) separates; Arms B and C do not.** Against the
@@ -1045,6 +1093,7 @@ python pipelines/probe_splitting_cadence.py  # Arm B at 6 h, gated on the same
 python pipelines/probe_splitting_nulls.py    # the tail, against 3 nulls (D33)
 python pipelines/check_leakage_null.py       # is W6's leakage null a null? (D34)
 python pipelines/probe_kmas_agreement.py     # recall AND blending, all 12 cells
+python pipelines/calibrate_splitting_rule.py # theta from the control; may write NOTHING
 python pipelines/verify_pngs.py              # the PNG mirror; must be 0 bad
 bash   pipelines/run_w5.sh --detach          # the whole W5 chain, survives a disconnect
 bash   pipelines/run_w5.sh --status          # from any later shell, any day

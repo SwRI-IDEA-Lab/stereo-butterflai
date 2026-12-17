@@ -1,6 +1,14 @@
 # Pre-registration: the saddle splitting rule
 
-**Status: REGISTERED, NOT YET CALIBRATED.** `preregistered.splitting.threshold_pct`
+> ## OUTCOME, 2026-12-16: θ = 11.19, and the pre-registration STOPPED.
+>
+> The threshold was derived and **not written**. §6's μ check passed; §5's
+> transfer check **failed** — and its two halves disagree with each other,
+> which points at the check rather than at the transfer. See §10.
+> `preregistered.splitting.threshold_pct` is still `null`, and whether to
+> re-specify `min_peak_coincidence` is a re-registration and the PI's.
+
+**Status: REGISTERED; CALIBRATED; HALTED AT THE TRANSFER CHECK.** `preregistered.splitting.threshold_pct`
 is `null` in this commit. Every quantity that determines it is registered here
 and in `config/project.yaml`; the number is derived by
 `pipelines/calibrate_splitting_rule.py` in the next commit, and may never be
@@ -151,3 +159,75 @@ A pre-registration is worth what its honesty about ordering is worth.
 `edf5874a`, `f277d62c`, `e83b7071`, `e406c120` and `29a7a838` are all
 unchanged, so no W1–W6 product went stale. The config hash moved
 `13856bb5 → b90dfcdb`, which is the record that this was registered.
+
+
+---
+
+## 10. Outcome of the calibration run
+
+`pipelines/calibrate_splitting_rule.py`, 2026-12-16.
+
+### 10.1 θ
+
+**θ = 11.1896 percentile points**, sd **0.0927** across the 60 matching
+draws, matched control n = 2610 per draw. The draw is not a free parameter
+at that spread, which is why averaging it out was enough.
+
+At θ, **16.57%** of co-envelope pair-epochs (463 of 2795) would be split.
+That is a **lower bound**, for §4's reason.
+
+### 10.2 μ: PASS
+
+| μ | n signal | n control | θ | deviation |
+|---|---:|---:|---:|---:|
+| 0.30–0.50 | 273 | 800 | 11.835 | +5.8% |
+| 0.50–0.70 | 664 | 4511 | 12.451 | +11.3% |
+| 0.70–0.85 | 845 | 6419 | 10.406 | +7.0% |
+| 0.85–1.00 | 981 | 3302 | 11.054 | +1.2% |
+
+Every bin inside the registered 20%. **The threshold is not observer-locked.**
+
+### 10.3 Transfer: FAIL, and the two halves disagree
+
+| | measured | floor | |
+|---|---:|---:|---|
+| `min_depth_spearman` — aperture depth against maxima depth | **0.8880** | 0.80 | **pass** |
+| `min_peak_coincidence` — aperture max *is* the basin's peak | **0.0934** | 0.80 | **FAIL** |
+
+**Reported, deciding nothing**: applied at θ, the two forms make the **same
+split / no-split call for 97.78%** of pair-epochs (aperture form splits
+16.57%, maxima form 15.99%). The aperture maximum is a median **0.8176** of
+its basin's peak value, and there are a median **298** persistent maxima per
+frame — a 1° aperture sits inside a basin far larger than itself, so its
+maximum can rarely *be* that basin's global peak. Singly the coincidence is
+0.279 and 0.330; jointly 0.093, which is their product.
+
+### 10.4 What I got wrong, and what I did not do about it
+
+**`min_peak_coincidence = 0.80` appears to have been unachievable by
+construction.** §5 registered it as "the fraction of apertures whose maximum
+is itself a persistent maximum of the object"; it was implemented as "the
+aperture maximum equals the value of the peak owning the seed's basin,"
+which is stricter — and even the registered wording was never checked for
+achievability before being registered. That is my error, and it is the same
+class as `verify_pngs.py`'s first version asserting a maximum that real data
+exceeded.
+
+**The floor was not lowered and the threshold was not written.** Lowering a
+registered floor because real data missed it is precisely the move this
+project has twice refused. Re-specifying the check after seeing it fail is a
+**re-registration**, and it is the PI's.
+
+### 10.5 The three ways forward, none of them taken here
+
+1. **Re-register `min_peak_coincidence`** on a quantity that is achievable
+   and still bears on transfer — e.g. the decision agreement at θ, with a
+   floor named before it is re-measured on a different track set so the
+   0.9778 above is not the number the floor is chosen against.
+2. **Re-register the deployed statistic** as the aperture form, with
+   apertures seeded on persistent maxima rather than on sunspot positions,
+   making the calibrated and deployed statistics the same object.
+3. **Stop.** θ = 11.19 with a 16.57% yield is a modest rule, and §4 says it
+   is a lower bound; the PI may judge it not worth a gate re-run.
+
+Nothing here is adopted, and `threshold_pct` is still `null`.

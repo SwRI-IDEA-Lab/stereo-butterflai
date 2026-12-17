@@ -431,6 +431,35 @@ def work(pos: int, job: dict, frame_index: int, rng_seed: int) -> dict:
             f"{prefix}bottleneck_peak": p["bottleneck_peak"],
             f"{prefix}persistence_peak": p["persistence"],
             f"{prefix}same_peak": p["same_peak"],
+            # The DEPLOYABLE form of the depth, added for the splitting
+            # pre-registration's transfer check (docs/plans/splitting_rule.md
+            # section 5).  depth_aperture_pct is measured between two
+            # APERTURES placed at sunspot-group positions; a rule applied on
+            # the far side has no such positions and must work between the
+            # object's OWN maxima.  The two are not the same statistic and
+            # the gap is measured rather than assumed.  Purely additive: no
+            # column above changes.
+            # `peak_*_value` is always PRESENT and may be NaN (topology.pair
+            # writes NaN, never None), so these guard on finiteness, not on
+            # `is not None` -- which would always pass and quietly compare
+            # against NaN.
+            f"{prefix}peak_a_value": p["peak_a_value"],
+            f"{prefix}peak_b_value": p["peak_b_value"],
+            f"{prefix}depth_peak_pct": (
+                pct(min(p["peak_a_value"], p["peak_b_value"]))
+                - pct(p["bottleneck_peak"])
+                if np.isfinite(p["bottleneck_peak"])
+                and np.isfinite(p["peak_a_value"])
+                and np.isfinite(p["peak_b_value"]) else float("nan")),
+            # Does the aperture maximum coincide with the peak the seed's
+            # basin belongs to?  If it does not, the calibrated statistic is
+            # not measuring the structure the deployed rule would act on.
+            f"{prefix}apmax_is_peak_a": bool(
+                np.isfinite(p["peak_a_value"])
+                and abs(apa - p["peak_a_value"]) <= 1e-9),
+            f"{prefix}apmax_is_peak_b": bool(
+                np.isfinite(p["peak_b_value"])
+                and abs(apb - p["peak_b_value"]) <= 1e-9),
         }
         return out
 
