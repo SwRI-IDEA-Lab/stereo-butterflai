@@ -1,6 +1,8 @@
 # W10 — Headline A: does an active region survive an Earth-blind passage?
 
-**Status: measured, with one pre-registered gate failed and acted on.**
+**Status: measured, with one pre-registered gate failed and acted on —
+and, on 2026-12-17, that gate found to be substantially a counting
+statistic (D37). The decision stands; §1 restates the reason for it.**
 The plan and pre-registration is [docs/plans/w10.md](../plans/w10.md),
 committed in `61be90f` before any W10 code existed. Adding it moved **zero**
 published section hashes; the config hash moved `e2e5790a → 7fbb3730`, and
@@ -92,6 +94,65 @@ is a detectability criterion rather than a size one — is recorded and **was
 not acted on**. Restating a floor after seeing the value it must clear is
 what emptied the splitting rule three times.
 
+### 2026-12-17: that argument has now been measured, and it was right (D37)
+
+The PI asked for the μ-dependent death rate above to be repaired. It cannot
+be, downstream of the detector — the full negative is
+[notes/mu_death_rate.md](../notes/mu_death_rate.md) — but the attempt
+turned up a defect in **this gate**, and the rationale below is restated
+because of it.
+
+W4's caveat (1) says `sigma = frac_m · sqrt(N / n_bins)` exactly, and *quote
+the decomposition, never sigma alone*. It was written for the promotion gate
+and **was not carried into W10's pre-registration**, which compares two sets
+differing **2.4× in detections and 6× in deaths**. Subsampling the baseline
+with the rule held fixed:
+
+| `strict` | N | deaths | m=3 amplitude | σ |
+|---|---:|---:|---:|---:|
+| **promoted (headline)** | 24 212 | 3 090 | **0.0645** | 2.27 |
+| baseline, full | 59 013 | 18 484 | **0.0619** | 8.19 |
+| baseline × 0.25 | 14 753 | 4 621 | 0.0630 | 3.71 |
+| baseline × 0.10 | 5 901 | 1 848 | 0.0706 | 2.11 |
+
+**The amplitude is flat across a 10× range of N** (0.0610–0.0706, spread
+16%) while σ runs 8.19 → 2.11. `corr(√deaths, σ)` = **+0.9959** (`strict`)
+and **+0.9983** (`dominant_parent`). And under `strict` **the promoted set's
+amplitude is the higher of the two, 0.0645 against 0.0619**: the set that
+passed has the marginally more observer-locked death pattern, and passed
+because it has a sixth as many deaths.
+
+**What this does and does not overturn.** It does not exonerate the
+baseline. Two things survive it intact: the **μ-ratio** is a ratio of rates,
+immune to counting, and really is 1.281/1.391 against 1.078/1.104; and under
+`dominant_parent` there is a **real amplitude gap**, 0.0872 against 0.0537,
+a factor 1.6 — though nothing like the 8.2-against-0.9 the σ report. Under
+`strict` the gate's verdict is essentially all counting. One limit of the
+control: it thins the baseline *randomly*, where the adaptive detector thins
+*selectively*, so it isolates the counting contribution without showing the
+two detectors are equivalent.
+
+**THE DECISION STANDS; THE REASON FOR IT IS RESTATED.** The headline remains
+on the promoted set, and nothing was edited to make that so — `max_sigma`
+still reads 3.0, `preregistered.survival.gate_verdict` is exactly as it was
+written on 2026-12-16, and no W10 product was restamped. But the baseline is
+**not** set aside because it failed a gate at 9σ, and that sentence should
+not be repeated. It is set aside because:
+
+1. its μ-dependent death rate is genuinely higher — **1.281/1.391 against
+   1.078/1.104** — and §1's mechanism paragraph stands unchanged; and
+2. its passages are only **56.3%** (`strict`) and **42.9%**
+   (`dominant_parent`) pure, against 86.2% and 84.7%, so a large share of
+   what would be counted as a surviving region is a surviving complex.
+
+Neither of those is a significance statement and neither depends on N.
+
+**A gate re-specified on amplitude rather than significance would be a new
+pre-registration, written before it is scored.** Editing `max_sigma` now is
+exactly the move this project has refused three times, and the fact that the
+refused argument turned out to be *correct* does not make acting on it after
+the fact any more legitimate.
+
 ## 2. The denominator
 
 At the headline cell (area ≥ 30 deg², ≥ 2 nodes before the crossing, ≥ 5 d
@@ -146,6 +207,41 @@ pooled value.
 **On the `clean` subset (purity == 1), S2 is 0.5000** (strict, n = 238) and
 0.5197 (`dominant_parent`, n = 254). Purity runs 1 or 2 and never higher on
 the headline set; nothing saturated the sweep.
+
+### THE DETECTOR DISAGREEMENT IS THE DOMINANT SYSTEMATIC, and it is quoted
+
+`preregistered.survival.disagreement_is_a_result` is registered **true**,
+and this is what it was registered for. The two detectors do not agree
+about Headline A, and the gap between them is larger than any statistical
+uncertainty quoted anywhere in this report.
+
+| set | policy | n | S2 | clean % | **S2 \| clean** |
+|---|---|---:|---:|---:|---:|
+| promoted (headline) | `strict` | 276 | 0.5471 | 86.2% | **0.5000** |
+| baseline | `strict` | 533 | 0.7824 | 56.3% | **0.6600** |
+| promoted (headline) | `dominant_parent` | 300 | 0.5600 | 84.7% | 0.5197 |
+| baseline | `dominant_parent` | 716 | 0.8087 | 42.9% | 0.6189 |
+
+On the full sets the two differ by **0.235** (`strict`). Purity accounts
+for about a third of that: restricted to pure passages, where each
+surviving object holds exactly one pre-crossing identity, they still differ
+by **0.160 — 0.5000 against 0.6600**. That residual is not explained, and
+it is not noise: the chance null's p is 0.0120, the policy spread is 0.013
+at S2, and the gap-free/gapped split is 0.076. **The detector is the
+largest term in the error budget of Headline A.**
+
+So the claim this report supports is not a single number:
+
+> **Between about half and two-thirds of qualifying active regions survive
+> an Earth-blind passage as a connected EUV structure** — 0.50 on the
+> observer-clean but incomplete detector, 0.66 on the complete but blended
+> one, both on pure passages. The headline value is **0.5471**, from the
+> pre-registered headline set, and it sits at the bottom of that range.
+
+Neither endpoint may be quoted alone, and **the midpoint is not an
+estimate** — nothing here licenses averaging two detectors. The range is
+the honest statement; which end of it is right depends on a splitting rule
+that does not exist (§7).
 
 ### The qualifier surface — survival rises steeply with size
 
@@ -244,10 +340,13 @@ a baseline number beside a promoted headline, and is labelled as one.
 
 ## 7. What is open
 
-1. **The gate's m = 3 criterion.** A 6% effect at 9σ is a small effect
-   measured precisely. Whether `max_sigma` should ever have been a
-   significance threshold rather than an amplitude one is a real question —
-   and it must not be answered by editing it now.
+1. **The gate's m = 3 criterion — now measured, and still open as a
+   decision.** A 6% effect at 9σ is a small effect measured precisely, and
+   D37 shows the σ is the death count to `corr` 0.996. Whether `max_sigma`
+   should ever have been a significance threshold rather than an amplitude
+   one is now answered empirically — it should not have been — but **it
+   must still not be answered by editing it**. A gate re-specified on
+   amplitude is a new pre-registration, written before it is scored.
 2. **S3 has no usable upper-bound form.** Any fix needs either a wider
    chance target (a re-registration) or a per-region drift prediction, which
    would import a measured rotation rate into the object definition and is
@@ -256,8 +355,18 @@ a baseline number beside a promoted headline, and is labelled as one.
 4. **Only 36% of passages have a gap-free blind interval**, and the gap-free
    subset reads 8 points higher. A longer-cadence-aware denominator is
    possible and is not attempted here.
-5. **Is the baseline's μ-dependent death rate fixable?** It is the same axis
-   W6 corrected drift on, and nothing has been tried.
+5. **The baseline's μ-dependent death rate is NOT fixable downstream** —
+   attempted 2026-12-17 and closed as a negative. Gap bridging is inert
+   (μ-ratio 1.285 → 1.287 across gaps 0–6); a per-μ contrast floor makes it
+   worse (1.391 → 1.669 under `dominant_parent`, amplitude more than
+   doubling); and the cause is the object definition, `corr(blending,
+   μ-ratio)` = +0.826. Both upstream routes are closed: the splitting rule
+   is halted three times, and a better limb conditioning re-opens the W3b
+   gate and KMAS recall. See
+   [notes/mu_death_rate.md](../notes/mu_death_rate.md).
+6. **The detector disagreement, 0.50 against 0.66 on pure passages, is
+   unexplained** (§3). It is the largest term in Headline A's error budget
+   and nothing in W10 narrows it.
 
 ## 8. What W10 does not claim
 
@@ -267,3 +376,11 @@ a baseline number beside a promoted headline, and is labelled as one.
 - No sunspot comparison. The sunspot-versus-plage question is still open and
   W10 adds nothing to it.
 - Headline B is untouched and still blocked on two PI decisions.
+- **No single survival number is claimed as the answer.** The headline is
+  0.5471 from the pre-registered headline set; the two detectors bracket it
+  at 0.50–0.66 on pure passages (§3), and the midpoint of that range is not
+  an estimate of anything.
+- **The gate is not claimed to have shown the promoted detector is less
+  observer-locked.** Under `strict` its m = 3 amplitude is the higher of the
+  two (D37). What is claimed is a higher μ-dependent death rate and a lower
+  purity on the baseline, neither of which is a significance statement.

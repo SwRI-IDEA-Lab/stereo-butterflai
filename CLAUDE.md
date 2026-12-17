@@ -393,9 +393,12 @@ data/ output/                gitignored, on /d0
 [w6-crosslink.md](docs/results/w6-crosslink.md)
 and [w10-survival.md](docs/results/w10-survival.md).
 
-> ### W10 / HEADLINE A: ~55% OF REGIONS SURVIVE AN EARTH-BLIND PASSAGE.
+> ### W10 / HEADLINE A: HALF TO TWO-THIRDS OF REGIONS SURVIVE AN
+> ### EARTH-BLIND PASSAGE -- headline **0.5471**, and the DETECTOR
+> ### DISAGREEMENT (0.50 vs 0.66 on pure passages) is the dominant term.
 > ### The denominator D26 said was missing now exists -- and THE GATE FAILED
-> ### ON THE BASELINE SET, which is why the headline is on the promoted one.
+> ### ON THE BASELINE SET, though D37 later showed that gate is largely a
+> ### COUNTING statistic.  The decision stands; the reason is restated.
 >
 > The report is
 > [docs/results/w10-survival.md](docs/results/w10-survival.md); the
@@ -454,6 +457,32 @@ and [w10-survival.md](docs/results/w10-survival.md).
 > effect at 9 sigma is *a small effect measured precisely* is recorded and
 > **was not acted on**.
 >
+> **2026-12-17 -- THE DECISION STANDS, THE REASON IS RESTATED (D37).** That
+> recorded argument has now been measured and it was right: the gate's
+> sigma is the death COUNT to `corr(sqrt(deaths), sigma)` = **0.996**, and
+> under `strict` the PROMOTED set's m = 3 amplitude is the HIGHER of the
+> two (0.0645 against 0.0619). **The baseline is NOT set aside because it
+> failed a gate at 9 sigma, and that sentence is not to be repeated.** It
+> is set aside because its mu-dependent death rate is genuinely higher
+> (**1.281/1.391 against 1.078/1.104**, a ratio of rates and immune to
+> counting) and its passages are only **56.3% / 42.9% pure** against 86.2%
+> / 84.7%. Neither depends on N. **Nothing was edited**: `max_sigma` is
+> 3.0, `gate_verdict` is as written on 2026-12-16, no W10 product was
+> restamped, and a gate re-specified on amplitude would be a NEW
+> pre-registration written before it is scored.
+>
+> ### THE DETECTOR DISAGREEMENT IS HEADLINE A'S DOMINANT SYSTEMATIC.
+>
+> `disagreement_is_a_result` is registered true and this is what for. On
+> pure passages the two detectors read **0.5000 (promoted) against 0.6600
+> (baseline)** -- a gap of **0.160** after purity is controlled, against
+> 0.235 on the full sets. For scale: the policy spread is 0.013, the
+> gap-free/gapped split 0.076, the chance null's p 0.0120. **The detector
+> is the largest term in the error budget.** So the supported claim is a
+> RANGE -- *between about half and two-thirds survive* -- with **0.5471**
+> the pre-registered headline sitting at its bottom. Neither endpoint may
+> be quoted alone and **the midpoint is not an estimate**.
+>
 > ### THE RESULT: S2 = 0.5471 (strict) / 0.5600 (dominant_parent), n = 276 / 300.
 >
 > **S2 is near POLICY-FREE, which is exactly why it is primary.** S1 swings
@@ -503,11 +532,14 @@ and [w10-survival.md](docs/results/w10-survival.md).
 > laws.
 >
 > **Open**: whether `max_sigma` should ever have been a significance
-> threshold rather than an amplitude one (and it must NOT be answered by
-> editing it now); S3 has no usable upper-bound form that does not import a
-> measured rotation rate (hard rules 7, 15); the blinded control is not
-> re-run on the promoted set; 64% of passages straddle a cadence gap; and
-> nobody has tried to fix the baseline's mu-dependent death rate.
+> threshold rather than an amplitude one -- **now answered empirically by
+> D37 (it should not have been) and STILL not to be answered by editing
+> it**; S3 has no usable upper-bound form that does not import a measured
+> rotation rate (hard rules 7, 15); the blinded control is not re-run on
+> the promoted set; 64% of passages straddle a cadence gap; the **0.160
+> detector disagreement on pure passages is unexplained**; and the
+> baseline's mu-dependent death rate is **closed as NOT fixable
+> downstream** (2026-12-17, see below).
 
 > ### THE mu-DEPENDENT DEATH RATE CANNOT BE FIXED DOWNSTREAM -- and the
 > ### GATE THAT CAUGHT IT IS A COUNTING STATISTIC (D37).
