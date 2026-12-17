@@ -22,7 +22,8 @@ __all__ = ["Config", "load_config", "config_hash", "section_hash", "repo_root",
            "CONFIG_PATH", "INGEST_SECTIONS", "GEOMETRY_SECTIONS",
            "PHOTOMETRY_SECTIONS", "PHOTOMETRY_Q_SECTIONS",
            "DETECT_SECTIONS", "UPGRADE_SECTIONS",
-           "PROMOTION_SECTIONS", "TRACK_SECTIONS", "CROSSLINK_SECTIONS"]
+           "PROMOTION_SECTIONS", "TRACK_SECTIONS", "CROSSLINK_SECTIONS",
+           "SURVIVAL_SECTIONS"]
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CONFIG_PATH = REPO_ROOT / "config" / "project.yaml"
@@ -99,6 +100,19 @@ class Preregistered:
     #: ``calibrate_splitting_rule.py`` derives it from the constants beside
     #: it, and it may never be set by hand -- see :func:`_validate`.
     splitting: dict | None = None
+    #: W10 / Headline A: how a far-side passage is counted, and what counts
+    #: as the same region across one.  Its own block for the same reason
+    #: ``crosslink`` is separate from ``tracker``: one block per decision.
+    #:
+    #: IT SUPERSEDES ``tracker.survival_definition`` WITHOUT EDITING IT.
+    #: That statistic is vacuous by construction (defect D26) -- a transit
+    #: is DEFINED as a far-side run inside one track, so ``survived_transit``
+    #: reads 1.0000 and no data could move it.  The numerator was never the
+    #: problem; the denominator counted only the passages where the answer
+    #: was already yes.  The old constant and column stay verbatim, as
+    #: ``superseded_transfer_check`` did: a pre-registration that quietly
+    #: loses the statistic it failed is not one.
+    survival: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -289,6 +303,25 @@ CROSSLINK_SECTIONS = TRACK_SECTIONS + (
 )
 
 
+#: Config sections W10's SURVIVAL products depend on.
+#:
+#: A SEVENTH key, and :data:`TRACK_SECTIONS` rather than
+#: :data:`CROSSLINK_SECTIONS` is the whole point: **W10 reads no KMAS
+#: quantity at any point**.  The far side is where Headline A lives and the
+#: sunspot record cannot reach it, so hard rule 8 and PI decision D4 do not
+#: bite here -- and keying W10 on the cross-link would assert a dependency
+#: that does not exist, which is defect D23's converse.
+#:
+#: ``preregistered.survival`` is named as a DOTTED LEAF, per hard rule 12:
+#: registering Headline A must not stale W3's epsilon, W4's 2446 detection
+#: shards, W5's 18 track sets or W6's cross-link.  Adding this block moves
+#: ZERO published section hashes, and that is checked by
+#: ``tests/test_config_and_resources.py`` and ``pipelines/verify_w10.py``.
+SURVIVAL_SECTIONS = TRACK_SECTIONS + (
+    "preregistered.survival",
+)
+
+
 def section_hash(raw: dict[str, Any], sections: Sequence[str]) -> str:
     """SHA-256 over NAMED SECTIONS of the config, same construction as above.
 
@@ -389,6 +422,8 @@ def load_config(path: str | Path | None = None, *, reload: bool = False) -> Conf
                        else None),
             splitting=(dict(pre["splitting"]) if pre.get("splitting")
                        else None),
+            survival=(dict(pre["survival"]) if pre.get("survival")
+                      else None),
             detection=dict(pre.get("detection", {})),
         ),
         raw=raw,
@@ -821,6 +856,148 @@ def _validate(cfg: Config) -> None:
             raise ValueError(
                 "preregistered.splitting.target_false_merge_rate must lie in "
                 "(0, 0.5).")
+
+    # ------------------------------------- W10 pre-registration: HEADLINE A
+    sv = getattr(p, "survival", None)
+    if sv is not None:
+        # The far side is where Headline A lives and KMAS cannot reach it,
+        # so no sunspot quantity enters W10 at any point.  Letting one in
+        # would put a near-side statistic -- which rotates at exactly the
+        # Carrington rate, hazard H1's period -- underneath the headline.
+        if sv.get("may_use_kmas", True):
+            raise ValueError(
+                "preregistered.survival.may_use_kmas must be false.  KMAS is "
+                "near-side only and Headline A is measured on the far side; "
+                "no sunspot quantity enters W10 (hard rule 8, decision D4).")
+
+        # D26 is the reason this block exists.  A config that denies it has
+        # lost the thread entirely.
+        if not sv.get("is_vacuous_check", False):
+            raise ValueError(
+                "preregistered.survival.is_vacuous_check must be true.  "
+                "tracker.survival_definition reads 1.0000 under both "
+                "policies by construction (defect D26); this block exists "
+                "to replace its DENOMINATOR, and it supersedes it in place "
+                "rather than editing it.")
+
+        # THE ONE RULE W10 MUST NOT BREAK.  Selecting the denominator on
+        # anything that happens after the crossing rebuilds D26 in a new
+        # shape: the denominator would again contain only the passages the
+        # tracker survived.
+        q = dict(sv.get("qualifier") or {})
+        if q.get("may_use_post_crossing_information", True):
+            raise ValueError(
+                "preregistered.survival.qualifier."
+                "may_use_post_crossing_information must be false.  A "
+                "denominator selected on what happens AFTER the crossing "
+                "contains only the passages identity already survived, "
+                "which is defect D26 rebuilt in a new shape.")
+
+        # The gate can halt W10, and it may not be made advisory by an edit.
+        g = dict(sv.get("terminator_gate") or {})
+        for k in ("enforced", "halts_w10"):
+            if not g.get(k, False):
+                raise ValueError(
+                    f"preregistered.survival.terminator_gate.{k} must be "
+                    "true.  The detector picks the best observer per cell "
+                    "and has no idea where Earth is, so deaths locked to "
+                    "the Earth-terminator would mean the viewpoint has "
+                    "leaked into the object definition and every survival "
+                    "definition is confounded.")
+        if g.get("significance_from") == "poisson":
+            raise ValueError(
+                "preregistered.survival.terminator_gate.significance_from "
+                "must not be a Poisson floor: that is the sd of a COUNT, "
+                "and on a mean probability it returned 0.015 sigma for a 7% "
+                "modulation -- quietly, in the reassuring direction (D30).")
+
+        # All three rungs, or the ladder is not a ladder.  The headline is
+        # one of them and must be named.
+        rungs = ("s1_track_identity", "s2_lineage_connectivity",
+                 "s3_spatial_recurrence")
+        got = tuple(sv.get("definitions") or ())
+        missing = [r for r in rungs if r not in got]
+        if missing:
+            raise ValueError(
+                "preregistered.survival.definitions must contain all of "
+                f"{rungs}; missing {missing}.  All three are computed for "
+                "every passage row so the ladder is a property of ONE "
+                "table, and a bound that is dropped is a bound that cannot "
+                "be quoted against the headline.")
+        if sv.get("primary_definition") not in rungs:
+            raise ValueError(
+                "preregistered.survival.primary_definition must be one of "
+                f"{rungs}.")
+
+        # S3's tolerance is DERIVED from the place-matched null, at the
+        # width where the chance-match rate hits its target.  A hand-set
+        # value is a number with no procedure behind it, which is the
+        # opposite of a pre-registration.  The splitting rule's
+        # `threshold_pct` is the precedent.
+        s3 = dict(sv.get("s3") or {})
+        for k in ("tolerance_lat_deg", "tolerance_lon_deg"):
+            v = s3.get(k, 0)
+            if v is not None and not isinstance(v, (int, float)):
+                raise ValueError(
+                    f"preregistered.survival.s3.{k} must be null (not yet "
+                    "derived) or the number the place-matched null gives at "
+                    "chance_match_target.  It is never set by hand.")
+        if not 0.0 < float(s3.get("chance_match_target", 0)) < 1.0:
+            raise ValueError(
+                "preregistered.survival.s3.chance_match_target must lie in "
+                "(0, 1).")
+
+        # Purity is W6's answer to W6's problem, and it carries W6's rule.
+        if sv.get("purity_is_a_cut", True):
+            raise ValueError(
+                "preregistered.survival.purity_is_a_cut must be false.  "
+                "Purity is a COLUMN -- a complex that carries six identities "
+                "round the back is a measurement about complexes, not a row "
+                "to delete (hard rule 19's shape, W6 decision D4).")
+
+        # An epoch shuffle is not a null for autocorrelated series (D33),
+        # and a p that is reported as a z has thrown away the empirical
+        # distribution that made it honest.
+        nl = dict(sv.get("nulls") or {})
+        if "epoch_shuffle" in tuple(nl.get("surrogates") or ()):
+            raise ValueError(
+                "preregistered.survival.nulls.surrogates must not contain "
+                "epoch_shuffle: it destroys the autocorrelation it should "
+                "preserve, and on unrelated AR(1) pairs at a nominal 0.05 "
+                "it rejects at 0.27 when lag-1 is 0.85 (defect D33).")
+        if not nl.get("p_is_empirical", False):
+            raise ValueError(
+                "preregistered.survival.nulls.p_is_empirical must be true "
+                "(defect D33).")
+        if not nl.get("validate_on_h0", False):
+            raise ValueError(
+                "preregistered.survival.nulls.validate_on_h0 must be true.  "
+                "A null that is not checked is an assumption; W6's came "
+                "back at 0.0380 against a nominal 0.0500.")
+
+        # Both denominators, always.  The all-tracks rate is 1.018 because
+        # most tracks never leave the near side, and quoting either alone
+        # misrepresents what the identity layer buys.
+        ee = dict(sv.get("earth_equivalent") or {})
+        if not ee.get("report_both_denominators", False):
+            raise ValueError(
+                "preregistered.survival.earth_equivalent."
+                "report_both_denominators must be true: the rate over "
+                "passages and the rate over all tracks are different "
+                "statements and neither may be quoted alone.")
+
+        # NO RATE MAY BE REGISTERED.  The constants are chosen before the
+        # measurement; a rate in this block would mean one was not.
+        # Two registered constants legitimately end in `_rate`: the null's
+        # nominal rejection rate, and the flag asserting no rate exists yet.
+        allowed = {"h0_nominal_rate", "registered_before_any_rate"}
+        bad = sorted(k for k in sv
+                     if k.endswith("_rate") and k not in allowed)
+        if bad:
+            raise ValueError(
+                f"preregistered.survival must contain no measured rate; "
+                f"found {bad}.  Constants are registered here, results are "
+                "published in docs/results/w10-survival.md.")
 
     xl = getattr(p, "crosslink", None)
     if xl:

@@ -483,3 +483,174 @@ def test_adding_the_splitting_block_staled_no_earlier_workstream():
     assert _w4_common.work_hash_promoted().startswith("e83b7071")
     assert _w4_common.work_hash_track().startswith("e406c120")
     assert _w6_common.work_hash_crosslink().startswith("29a7a838")
+
+
+# --------------------------------------------------------------- W10 / W10
+# Headline A's pre-registration.  Same shape as the splitting block's tests
+# above: every way the registration could be quietly weakened is refused by
+# `load_config`, so weakening it is a visible edit to a tested rule and not
+# an afternoon's convenience.
+
+def _rejects_sv(tmp_path, path, value, match):
+    """Flip one registered survival constant; show load_config refuses it.
+
+    ``path`` is a dotted path inside ``preregistered.survival``.
+    """
+    raw = yaml.safe_load(CONFIG_PATH.read_text())
+    node = raw["preregistered"]["survival"]
+    *parents, leaf = path.split(".")
+    for k in parents:
+        node = node[k]
+    node[leaf] = value
+    p = tmp_path / f"bad_sv_{path.replace('.', '_')}.yaml"
+    p.write_text(yaml.safe_dump(raw))
+    with pytest.raises(ValueError, match=match):
+        load_config(p, reload=True)
+    load_config(reload=True)          # restore the real config for later tests
+
+
+def test_headline_a_may_not_read_the_sunspot_record(tmp_path):
+    """The far side is where Headline A lives and KMAS cannot reach it.
+
+    Letting a near-side statistic in would put something rotating at exactly
+    the Carrington rate -- hazard H1's period -- underneath the headline.
+    """
+    assert load_config().preregistered.survival["may_use_kmas"] is False
+    _rejects_sv(tmp_path, "may_use_kmas", True, "may_use_kmas must be false")
+
+
+def test_the_survival_denominator_may_not_see_past_the_crossing(tmp_path):
+    """The one rule W10 must not break.
+
+    A denominator selected on what happens AFTER the crossing contains only
+    the passages identity already survived -- defect D26 rebuilt in a new
+    shape, which is the whole reason this block exists.
+    """
+    q = load_config().preregistered.survival["qualifier"]
+    assert q["may_use_post_crossing_information"] is False
+    _rejects_sv(tmp_path, "qualifier.may_use_post_crossing_information",
+                True, "D26 rebuilt in a new shape")
+
+
+def test_the_terminator_gate_cannot_be_made_advisory(tmp_path):
+    """It can halt W10, and an edit may not turn that off."""
+    g = load_config().preregistered.survival["terminator_gate"]
+    assert g["enforced"] is True and g["halts_w10"] is True
+    _rejects_sv(tmp_path, "terminator_gate.enforced", False, "must be")
+    _rejects_sv(tmp_path, "terminator_gate.halts_w10", False, "must be")
+    # D30: a Poisson floor is the sd of a COUNT.
+    _rejects_sv(tmp_path, "terminator_gate.significance_from", "poisson",
+                "D30")
+
+
+def test_all_three_survival_rungs_are_registered_and_s2_is_primary(tmp_path):
+    """A bound that is dropped is a bound that cannot be quoted."""
+    sv = load_config().preregistered.survival
+    assert set(sv["definitions"]) == {"s1_track_identity",
+                                      "s2_lineage_connectivity",
+                                      "s3_spatial_recurrence"}
+    assert sv["primary_definition"] == "s2_lineage_connectivity"
+    _rejects_sv(tmp_path, "definitions",
+                ["s1_track_identity", "s2_lineage_connectivity"],
+                "must contain all of")
+
+
+def test_the_s3_tolerance_is_derived_and_never_set_by_hand(tmp_path):
+    """The splitting rule's `threshold_pct` pattern, one workstream later.
+
+    Null until the place-matched null gives it.  A hand-set value is a
+    number with no procedure behind it.
+    """
+    s3 = load_config().preregistered.survival["s3"]
+    assert s3["tolerance_lat_deg"] is None
+    assert s3["tolerance_lon_deg"] is None
+    _rejects_sv(tmp_path, "s3.tolerance_lat_deg", "wide", "never set by hand")
+
+
+def test_survival_purity_is_a_column_and_never_a_cut(tmp_path):
+    """W6's answer to W6's problem, carried forward with W6's rule."""
+    sv = load_config().preregistered.survival
+    assert sv["purity_is_a_cut"] is False
+    assert sv["published_subset"] == "clean"
+    _rejects_sv(tmp_path, "purity_is_a_cut", True, "purity_is_a_cut")
+
+
+def test_the_survival_nulls_keep_their_autocorrelation(tmp_path):
+    """Defect D33, registered where W10 can reach it."""
+    nl = load_config().preregistered.survival["nulls"]
+    assert "epoch_shuffle" not in nl["surrogates"]
+    assert nl["p_is_empirical"] is True and nl["validate_on_h0"] is True
+    _rejects_sv(tmp_path, "nulls.surrogates",
+                ["epoch_shuffle", "ft_surrogate"], "D33")
+    _rejects_sv(tmp_path, "nulls.p_is_empirical", False, "D33")
+    _rejects_sv(tmp_path, "nulls.validate_on_h0", False,
+                "not checked is an assumption")
+
+
+def test_the_earth_equivalent_arm_reports_both_denominators(tmp_path):
+    """Neither may be quoted alone -- W5's own caution, registered."""
+    ee = load_config().preregistered.survival["earth_equivalent"]
+    assert ee["report_both_denominators"] is True
+    _rejects_sv(tmp_path, "earth_equivalent.report_both_denominators",
+                False, "neither may be quoted alone")
+
+
+def test_no_measured_rate_may_be_registered(tmp_path):
+    """Constants are registered; results are published in the report."""
+    raw = yaml.safe_load(CONFIG_PATH.read_text())
+    raw["preregistered"]["survival"]["survival_rate"] = 0.42
+    p = tmp_path / "bad_sv_rate.yaml"
+    p.write_text(yaml.safe_dump(raw))
+    with pytest.raises(ValueError, match="no measured rate"):
+        load_config(p, reload=True)
+    load_config(reload=True)
+
+
+def test_the_vacuous_statistic_is_superseded_in_place_not_edited():
+    """A pre-registration that quietly loses the statistic it failed is not
+    one.  `superseded_transfer_check` is the precedent, one block earlier.
+    """
+    pre = load_config().preregistered
+    # The OLD constant is untouched and still says what it always said.
+    assert (pre.tracker["survival_definition"]
+            == "same_track_id_before_and_after_a_far_side_transit")
+    # And the new block names it as superseded, with the reason.
+    sv = pre.survival
+    assert sv["supersedes"] == "tracker.survival_definition"
+    assert sv["superseded_reason"] == "vacuous_by_construction_D26"
+    assert sv["is_vacuous_check"] is True
+
+
+def test_adding_the_survival_block_staled_no_earlier_workstream():
+    """Hard rule 12 again, for the seventh key.
+
+    Registering Headline A must not restamp W3's epsilon, W4's 2446
+    detection shards, W5's 18 track sets or W6's cross-link.  These are the
+    published hashes; if this test fails, the registration moved a product.
+    """
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "pipelines"))
+    import _w3_common, _w4_common, _w6_common
+
+    assert _w3_common.work_hash().startswith("ec88fabc")
+    assert _w3_common.work_hash_q().startswith("20df7e1e")
+    assert _w4_common.work_hash_w4().startswith("edf5874a")
+    assert _w4_common.work_hash_upgrade().startswith("f277d62c")
+    assert _w4_common.work_hash_promoted().startswith("e83b7071")
+    assert _w4_common.work_hash_track().startswith("e406c120")
+    assert _w6_common.work_hash_crosslink().startswith("29a7a838")
+
+
+def test_survival_sections_key_on_the_tracks_not_the_crosslink():
+    """W10 reads NO KMAS quantity, so keying it on the cross-link would
+    assert a dependency that does not exist -- defect D23's converse.
+    """
+    from stereo_butterflai.config import (SURVIVAL_SECTIONS, TRACK_SECTIONS,
+                                          CROSSLINK_SECTIONS)
+    assert SURVIVAL_SECTIONS == TRACK_SECTIONS + ("preregistered.survival",)
+    assert "preregistered.crosslink" not in SURVIVAL_SECTIONS
+    # And it is a DOTTED LEAF, not the whole `preregistered:` block (hard
+    # rule 12): naming the block would go stale every time a LATER
+    # workstream adds a constant.
+    assert "preregistered" not in SURVIVAL_SECTIONS

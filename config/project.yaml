@@ -982,6 +982,177 @@ preregistered:
     requires_gate_rerun:     true
     requires_recall_rerun:   true
 
+
+  # ------------------------------------------------ W10 HEADLINE A
+  # PRE-REGISTERED BEFORE stereo_butterflai/track/survival.py AND
+  # pipelines/build_passages.py EXIST.  Same discipline as W3's gate, W3b's
+  # second_attempt, W4's detection block, W5's tracker, W6's crosslink and
+  # the splitting rule: the config hash in each manifest is the evidence
+  # that none of this was chosen after seeing an answer.  The plan written
+  # in the same commit is docs/plans/w10.md.
+  #
+  # ITS OWN BLOCK AND ITS OWN KEY.  `SURVIVAL_SECTIONS` is `TRACK_SECTIONS`
+  # plus this dotted leaf, so registering Headline A restamps W10 and
+  # NOTHING else -- not W5's 18 track sets, not W4's 2446 shards, not the
+  # gate verdict.  Conventions section 9 is the standing precedent.
+  #
+  # WHY THIS BLOCK EXISTS AT ALL.  `tracker.survival_definition` is VACUOUS
+  # (defect D26): a transit is DEFINED as a far-side run inside one track,
+  # so `survived_transit` reads 1.0000 under both policies and no data could
+  # move it.  The numerator was never the problem -- the denominator counted
+  # only the passages where the answer was already yes.
+  survival:
+    decided:                   2026-12-16
+    registered_before_any_rate: true
+
+    # The old statistic is SUPERSEDED IN PLACE, never edited.  A
+    # pre-registration that quietly loses the statistic it failed is not
+    # one -- `superseded_transfer_check` in the splitting block above is the
+    # precedent.  `survived_transit` stays in the track table verbatim and
+    # tests/test_track.py's vacuity test stays exactly as it is.
+    supersedes:                tracker.survival_definition
+    superseded_reason:         vacuous_by_construction_D26
+    is_vacuous_check:          true
+
+    # ---- the denominator: a qualifying Earth-blind passage (section 3) ----
+    # Built from NODES, not from tracks.  That is what breaks D26's
+    # circularity: a track-based denominator can only contain the passages
+    # the tracker survived.
+    #
+    # Near-side-ness and the rotation law are INHERITED from `tracker:`
+    # above and deliberately not restated -- one constant written twice is
+    # two constants that can drift (defect D22).
+    passage:
+      # A region sitting on the terminator can cross back and forth within a
+      # frame or two.  A real passage is ~13.5 d, so 5 d excludes flicker
+      # without excluding anything physical.
+      min_blind_days:          5.0
+      min_blind_days_ladder:   [1.0, 3.0, 5.0, 8.0]
+      # How far either side of the predicted return epoch to look.
+      return_tolerance_days:   2.0
+      # PREDICTION ONLY, never fitted (hard rules 7 and 15).  Reported
+      # across all four registered laws; W5 found gap edges move by 3 in
+      # 60 365 under the same substitution, so this should be inert.
+      rotation_law_source:     tracker.rotation_law
+      report_across_laws:      true
+
+    # ---- the qualifier: what separates region death from tracker loss ----
+    # Reported as a SURFACE over both ladders, so the qualifier is a visible
+    # choice and not a hidden one -- the gap_ladder precedent.
+    qualifier:
+      area_min_deg2:           30.0
+      area_min_deg2_ladder:    [15.0, 30.0, 60.0, 120.0]
+      min_nodes_before:        2
+      min_nodes_before_ladder: [1, 2, 4, 8]
+      # THE ONE RULE W10 MUST NOT BREAK.  Selecting the denominator on
+      # anything that happens AFTER the crossing recreates D26 in a new
+      # shape.  A test asserts it.
+      may_use_post_crossing_information: false
+
+    # ---- the numerator: three definitions, reported as a LADDER ----
+    # All three are computed for EVERY passage row, so the ladder is a
+    # property of one table rather than three runs that could disagree about
+    # what overlapped what.  Nothing is re-associated.
+    definitions:
+      - s1_track_identity          # same track_id          -- lower bound
+      - s2_lineage_connectivity    # reachability over real merges/splits
+      - s3_spatial_recurrence      # an object in that PLACE -- upper bound
+    # PI decision, 2026-12-16.  S1 inherits hazard H3 whole: policy-dependent
+    # by a factor of 4 (53 transits against 216), and under `strict` one
+    # grazing touch on the far side ends a life.  S3 answers the NEST
+    # question and needs a chance null before it means anything.  S2 asks
+    # whether the physical region is still there as a connected structure,
+    # allowing the merges and splits that are the dominant failure mode, and
+    # it is POLICY-FREE.
+    primary_definition:        s2_lineage_connectivity
+
+    # S2's edge set: a real merge/split partner, not a grazing contact.  The
+    # constant is INHERITED from tracker.merge_split_min_fraction, which
+    # `kind` is already a pure function of.
+    s2:
+      edge_predicate:          max_frac_of_parent_or_child_ge_min_fraction
+      min_fraction_source:     tracker.merge_split_min_fraction
+
+    # S3's tolerance is DERIVED from the place-matched null, at the width
+    # where the chance-match rate hits the target below.  Null until then,
+    # and never set by hand -- the splitting rule's `threshold_pct` pattern.
+    s3:
+      tolerance_lat_deg:       null
+      tolerance_lon_deg:       null
+      area_ratio_range:        [0.25, 4.0]
+      chance_match_target:     0.05
+
+    # ---- purity: S2's guard, and W6's answer to W6's problem ----
+    # A large envelope can absorb a neighbour, carry it round the back and
+    # "survive" trivially -- the complex survived, not the region.
+    purity_measure:            n_distinct_pre_crossing_identities
+    published_subset:          clean      # purity == 1, named BEFORE the run
+    purity_is_a_cut:           false
+    keep_full_table:           true
+
+    # ---- THE GATE (section 5).  It can halt W10. ----
+    # The detector picks the best observer per cell and has no idea where
+    # Earth is, so the rate at which tracks end near the Earth-terminator
+    # must not differ from the rate anywhere else in observer longitude.
+    # If it does, Earth's viewpoint has leaked into the object definition.
+    #
+    # A REAL RISK, NOT A FORMALITY: W5 measured births at m = 3 = 14.92% /
+    # 1.61 sigma in the observer frame against all detections' 0.60% / 0.24.
+    # Deaths have never been looked at on this axis.
+    terminator_gate:
+      enforced:                true
+      halts_w10:               true
+      statistics:              [end_rate_ratio, m3_share]
+      # NEVER a Poisson floor.  That is the sd of a COUNT; applied to a mean
+      # probability it returned 0.015 sigma for a 7% modulation, quietly and
+      # in the reassuring direction (defect D30).
+      significance_from:       within_rotation_shuffle
+      max_sigma:               3.0
+      # The three one-observer frames mask a longitude wedge BY DESIGN
+      # (D14/D15).  Reported with and without them.
+      report_excluding_flagged_frames: true
+
+    # ---- the two nulls (section 6) ----
+    nulls:
+      # OUTLINE's prescription for Headline A, verbatim: report across the
+      # threshold ladder and score lineage with AOGM/TRA.
+      tracker_null:            ladder_and_aogm_tra
+      # S3 can find a region by coincidence.  How often is a "survivor"
+      # found at a longitude where NOTHING went in?
+      chance_null:             place_matched_on_lat_and_density
+      # An EPOCH SHUFFLE IS NOT A NULL for autocorrelated series (D33): on
+      # unrelated AR(1) pairs at a nominal 0.05 it rejects at 0.05 when
+      # lag-1 is 0.21 and 0.27 at 0.85.  Keep the autocorrelation.
+      surrogates:              [circular_shift, block_shuffle, ft_surrogate]
+      p_is_empirical:          true
+      # A null that is not checked is an assumption.  W6's came back at
+      # 0.0380 against a nominal 0.0500, 95% CI [0.0189, 0.0571].
+      validate_on_h0:          true
+      h0_nominal_rate:         0.05
+      h0_n_datasets:           500
+
+    # ---- deliverable A2: what Earth alone would have recorded ----
+    # The number that retires the degeneracy ButterflAI 2.0 called
+    # structural.  W5's seed: of the 53 tracks completing a passage, 100%
+    # would read as >= 2 separate regions from Earth alone, mean 2.09.
+    earth_equivalent:
+      source:                  near_side_blinded_control   # a CLIP (D27)
+      # Neither may be quoted alone -- W5's own caution.  The all-tracks
+      # rate is 1.018 because most tracks never leave the near side.
+      report_both_denominators: true
+
+    # ---- scope (section 8) ----
+    policies:                  [strict, dominant_parent]
+    track_sets:                [baseline_primary, promoted_sensitivity]
+    # If the two sets disagree, that disagreement IS the result and is
+    # reported as one.  It is never reconciled, and neither is presented as
+    # the answer.
+    disagreement_is_a_result:  true
+
+    # ---- the standing guards ----
+    # KMAS is near-side only and the far side is where Headline A lives, so
+    # no sunspot quantity enters W10 at any point (hard rule 8, decision D4).
+    may_use_kmas:              false
 # ----------------------------------------------------------------------- W4
 # Detection.  Everything a W4 stage READS but that is not a pre-registered
 # claim lives here; the claims live under preregistered.detection below.
