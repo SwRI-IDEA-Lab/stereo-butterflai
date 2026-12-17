@@ -1,0 +1,153 @@
+# Pre-registration: the saddle splitting rule
+
+**Status: REGISTERED, NOT YET CALIBRATED.** `preregistered.splitting.threshold_pct`
+is `null` in this commit. Every quantity that determines it is registered here
+and in `config/project.yaml`; the number is derived by
+`pipelines/calibrate_splitting_rule.py` in the next commit, and may never be
+set by hand. That ordering is the whole content of the word "pre-registration",
+and it is the pattern W3b used (`2fb2eeb`, registered before the gate was run).
+
+**Directed by the PI, 2026-12-16**, following
+[kmas_agreement.md](../notes/kmas_agreement.md) and
+[splitting_signals.md](../notes/splitting_signals.md).
+
+---
+
+## 1. The question this rule answers, and the one it must not
+
+Nearly half the sunspot groups this project recovers share their EUV object
+with another group — **46.75%** of recovered near-side group-days at the
+product cell. The PI considers the sunspot record authoritative and wants the
+EUV objects to agree with it.
+
+**The rule is therefore calibrated on the control, not on the sunspots.** KMAS
+is near-side only, and the near side rotates in Carrington longitude at exactly
+the Carrington rate — hazard H1's period. A threshold chosen to minimise
+blending would be a threshold chosen by an observer-locked statistic, and it
+would write an m = 3 term straight into the object definition that Headline B
+exists to measure. Hard rule 8 and PI decision D4 forbid it;
+`config._validate` now refuses a config that licenses it.
+
+Agreement with KMAS is the **outcome** this rule is judged by after the fact,
+and it appears in no criterion below.
+
+## 2. The statistic
+
+**`depth_aperture_pct`** — the saddle depth between two apertures,
+`min(peak_a, peak_b) − saddle`, expressed in **within-frame percentile points**.
+
+The saddle is the highest level at which the two aperture maxima are still
+connected: the minimax path value, by one union-find sweep over sorted pixels
+(`detect/topology.py`), threshold-free, and wrap-aware per D12.
+
+**The rank form only.** The same depth in quiet-Sun units separates at
+**AUC 0.5824** against the percentile form's **0.9835**, because the
+conditioned field's upper tail is compressed. The field-unit form is the one a
+reader computes first and it is the one that does not work;
+`preregistered.splitting.field_unit_form_licensed` is validated **false** so
+that the trap is refused rather than remembered.
+
+## 3. The calibration
+
+| | |
+|---|---|
+| control | `different_envelope` — pairs of points in **separate** EUV objects |
+| verdict source | the EUV detector's **own connectivity**, never KMAS |
+| matching | ±1.5° in separation, ±0.05 in μ, pooled across frames |
+| track set | `baseline_1.9x15_parity_howard_g2` (the product set) |
+| target | the depth at which **5%** of known-separate pairs would be wrongly called one region |
+| resampling | 60 draws of the one-to-one match, seed `20261216`; θ is their **mean**, and their spread is reported |
+
+**Why 5%.** It is the conventional operating point, chosen for being
+conventional. It was named before θ was computed and it is not revisited.
+
+**Why the matched control.** The co-envelope pairs sit a median **15.06°**
+apart and the raw control **58.11°**. Calibrating on the raw control would
+calibrate on pairs that are far apart for reasons that have nothing to do with
+whether they are distinct regions. The matching is what the AUC 0.9835 was
+measured on and it is what θ is measured on.
+
+**KMAS's only role is sampling.** It supplies *where* the apertures are placed.
+The verdict attached to each control pair — "these are separate" — comes from
+the detector's own labelling. No sunspot property enters the threshold.
+
+## 4. The rule is conservative by construction, and that is deliberate
+
+The control's separate pairs are separated by **quiet Sun**: their saddles drop
+below the detection threshold. Real sub-structure inside one bright envelope
+will be shallower than that. A threshold calibrated on the control therefore
+**under-splits**, the measured split yield is a **lower bound**, and the rule
+**cannot manufacture a split**. Given what is at stake for Headline B, erring
+in that direction is the correct error.
+
+## 5. The deployed form is not the calibrated form, and the gap is measured
+
+θ is calibrated on apertures placed at sunspot-group positions. It must be
+applied to an EUV object's **own maxima**, on a far side where no such
+positions exist. **That transfer is an assumption, and it is checked, not
+assumed.** Registered thresholds:
+
+- **`min_peak_coincidence = 0.80`** — the fraction of apertures whose maximum
+  is itself a persistent maximum of the object.
+- **`min_depth_spearman = 0.80`** — the aperture depth against the pairwise
+  depth between the corresponding maxima.
+
+**If either fails, the rule as deployed is not the rule as calibrated, and the
+pre-registration stops there.** This is not a formality: Arm A's peak-based
+statistic `persistence_peak` separates at only **0.548**, so a maxima-based
+form is *not* automatically the thing that worked.
+
+## 6. The rule must not be observer-locked
+
+θ is recomputed inside μ bins `[0.3, 0.5, 0.7, 0.85, 1.0]`. If any bin's value
+departs from the pooled θ by more than **20%** (`max_mu_variation`), the rule
+is μ-dependent — H1 in the object definition — and does not proceed.
+
+## 7. Adoption criteria — none of them is a KMAS statistic
+
+A splitting rule changes what an object **is**, so two published measurements
+belong to the old detector and do not transfer.
+`requires_gate_rerun` and `requires_recall_rerun` are both validated **true**.
+
+| criterion | threshold | why |
+|---|---|---|
+| W3b gate cells passed | **≥ 5 of 6** | the criterion W3b and W4 already used, unchanged |
+| injected-signal recovery | **≥ 0.5** | the guard W3b already used, unchanged |
+| area conserved | **≥ 0.90** | `probe_fragmentation.py`'s lesson: a method that shatters a footprint into sub-floor crumbs reports blending near zero while **deleting** the science. A split conserves area; a deletion does not |
+
+**Recall and blending are reported as outcomes and are criteria for nothing.**
+If agreement improves, that is the result. If it does not, the rule still
+stands or falls on the three rows above.
+
+**`adoption.decided_by: PI`.** The code implements none of this. A passing
+calibration is a licence to *measure*, not to adopt.
+
+## 8. Disclosure: what was looked at before registering
+
+A pre-registration is worth what its honesty about ordering is worth.
+
+- The **control distribution** was examined before θ was registered: matched
+  p05 ≈ 11.2 with a spread of ±0.06 across 60 matching draws. This is how the
+  resampling count was chosen, and it is a property of the control alone.
+- The **fraction of co-envelope pair-epochs** exceeding that depth was also
+  computed (≈ 0.17). This is closer to the answer and is disclosed rather than
+  omitted. **It did not and could not move θ**, which is a function of the
+  control's 5th percentile and of nothing else — but a reader is entitled to
+  know it was seen.
+- **No agreement statistic was computed at any candidate threshold.** Blending
+  and recall under the split rule are unmeasured as of this commit.
+
+## 9. What runs next
+
+1. `pipelines/calibrate_splitting_rule.py` — derives θ, runs §5's transfer
+   check and §6's μ check, writes a manifest, and **refuses to write a
+   threshold** if either check fails.
+2. `θ` is written into `preregistered.splitting.threshold_pct`, changing the
+   config hash — the pre-registration record.
+3. Only then, and only on the PI's word: apply, re-run the W3b gate, re-run
+   KMAS recall, and report agreement as §7's outcome.
+
+**Adding this block moved zero section hashes** — `ec88fabc`, `20df7e1e`,
+`edf5874a`, `f277d62c`, `e83b7071`, `e406c120` and `29a7a838` are all
+unchanged, so no W1–W6 product went stale. The config hash moved
+`13856bb5 → b90dfcdb`, which is the record that this was registered.

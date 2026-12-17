@@ -809,6 +809,98 @@ preregistered:
       compares_spot_vs_plage: false
       publishes_rotation_rate: false
 
+  # ------------------------------------------------- the SPLITTING rule (W6c)
+  # PI direction, 2026-12-16: "pre-register the saddle rule calibrated on the
+  # control".  REGISTERED BEFORE THE THRESHOLD EXISTS -- `threshold_pct` is
+  # null here and is DERIVED by pipelines/calibrate_splitting_rule.py from the
+  # constants below.  Nothing in this block may be edited to change the
+  # threshold: every quantity that determines it is named here, so a changed
+  # threshold means a changed registered constant and a changed config hash.
+  #
+  # WHY THE CONTROL AND NOT KMAS.  The obvious calibration -- pick the depth
+  # that minimises blending against the sunspot record -- is forbidden.  KMAS
+  # is near-side only and the near side rotates in Carrington longitude at
+  # exactly the Carrington rate, which is hazard H1's period, so a rule tuned
+  # that way would write an m = 3 term into the object definition that
+  # Headline B exists to measure (hard rule 8, PI decision D4).  The
+  # different-envelope control carries no such lock: its verdict ("these two
+  # points are in separate regions") comes from the EUV detector's OWN
+  # connectivity, and KMAS supplies only where the apertures are placed.
+  #
+  # THE RULE IS CONSERVATIVE BY CONSTRUCTION, and that is the point.  The
+  # control's separate pairs are separated by QUIET SUN, so their saddles are
+  # deeper than real sub-structure inside one envelope will ever be.  A
+  # threshold calibrated on them therefore UNDER-splits: the measured split
+  # yield is a lower bound, and the rule cannot manufacture a split.
+  splitting:
+    decided:                 2026-12-16
+    registered_before_threshold: true
+
+    # ---- the statistic ----
+    # The saddle depth between two apertures, min(peak_a, peak_b) - saddle,
+    # expressed in WITHIN-FRAME PERCENTILE POINTS.  The rank form only: the
+    # same depth in quiet-Sun units separates at AUC 0.5824 against 0.9835,
+    # because the conditioned field's upper tail is compressed.  Registering
+    # the field-unit form as unlicensed is what stops a later reader
+    # reaching for the number they would compute first.
+    statistic:               depth_aperture_pct
+    field_unit_form_licensed: false
+
+    # ---- the calibration set ----
+    control:                 different_envelope
+    control_verdict_source:  euv_connectivity     # NEVER kmas
+    match_sep_deg:           1.5
+    match_mu:                0.05
+    matching:                pooled
+    track_set:               baseline_1.9x15_parity_howard_g2
+    # The matched control is drawn one-to-one at random per signal row, so
+    # the draw is a nuisance parameter.  It is averaged out over n_resample
+    # draws rather than fixed by a lucky seed; the seed is named so the
+    # average is reproducible, and the spread across draws is REPORTED.
+    n_resample:              60
+    seed:                    20261216
+
+    # ---- the target, named before the number ----
+    # The depth at which 5% of pairs KNOWN to be in separate regions would
+    # be wrongly called one region.  5% is the conventional operating point
+    # and is chosen for being conventional, not for what it yields.
+    target_false_merge_rate: 0.05
+    threshold_pct:           null     # DERIVED.  Never edited by hand.
+
+    # ---- what must hold for the rule to be DEPLOYABLE ----
+    # The threshold is calibrated on apertures placed at sunspot-group
+    # positions, but it must be applied to an EUV object's OWN maxima, on a
+    # far side where no such positions exist.  That transfer is an
+    # assumption and is measured, not assumed: on the co-envelope pairs, the
+    # aperture maximum must coincide with a persistent maximum, and the
+    # pairwise depth between those maxima must track the aperture depth.
+    transfer_check:
+      min_peak_coincidence:  0.80     # fraction of apertures whose max IS a maximum
+      min_depth_spearman:    0.80     # aperture depth against maxima depth
+    # An observer-locked threshold would be H1 in the object definition.
+    # theta recomputed inside mu bins must stay within this fraction of the
+    # pooled value, or the rule is mu-dependent and does not proceed.
+    max_mu_variation:        0.20
+    mu_bins:                 [0.3, 0.5, 0.7, 0.85, 1.0]
+
+    # ---- what must hold for the rule to be ADOPTED ----
+    # None of these is a KMAS statistic.  Recall and blending are OUTCOMES
+    # of adopting the rule and are reported after it, never criteria for it.
+    adoption:
+      gate_cells_min:        5        # the W3b criterion, unchanged
+      recovery_min:          0.5      # the injected-signal guard, unchanged
+      # probe_fragmentation.py's lesson: a method that shatters a footprint
+      # into sub-floor crumbs reports blending near zero while DELETING the
+      # science.  A split conserves area; a deletion does not.
+      area_kept_min:         0.90
+      decided_by:            PI       # the code implements none of this
+
+    # ---- the standing guards ----
+    may_use_kmas:            false
+    agreement_is_outcome:    true
+    requires_gate_rerun:     true
+    requires_recall_rerun:   true
+
 # ----------------------------------------------------------------------- W4
 # Detection.  Everything a W4 stage READS but that is not a pre-registered
 # claim lives here; the claims live under preregistered.detection below.

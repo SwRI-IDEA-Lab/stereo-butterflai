@@ -93,6 +93,12 @@ class Preregistered:
     #: is fitted and tested for leakage.  Its own block, for the same reason
     #: ``tracker`` is separate from ``tracking``: one block per decision.
     crosslink: dict | None = None
+    #: The splitting rule, registered BEFORE its threshold existed.  Its own
+    #: block for the same reason ``crosslink`` is separate from ``tracker``:
+    #: one block per decision.  ``threshold_pct`` is null until
+    #: ``calibrate_splitting_rule.py`` derives it from the constants beside
+    #: it, and it may never be set by hand -- see :func:`_validate`.
+    splitting: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -380,6 +386,8 @@ def load_config(path: str | Path | None = None, *, reload: bool = False) -> Conf
             tracking=(dict(pre["tracking"]) if pre.get("tracking") else None),
             tracker=(dict(pre["tracker"]) if pre.get("tracker") else None),
             crosslink=(dict(pre["crosslink"]) if pre.get("crosslink")
+                       else None),
+            splitting=(dict(pre["splitting"]) if pre.get("splitting")
                        else None),
             detection=dict(pre.get("detection", {})),
         ),
@@ -766,6 +774,54 @@ def _validate(cfg: Config) -> None:
                 "(0, 90]; 90 is the definition W4's KMAS benchmark uses")
 
     # --------------------------------------- W6 pre-registration: CROSS-LINK
+    sp = getattr(p, "splitting", None)
+    if sp is not None:
+        # The rule may not be calibrated on the sunspot record.  KMAS is
+        # near-side only and the near side rotates at hazard H1's period, so
+        # a threshold tuned to minimise blending would write an m = 3 term
+        # into the object definition Headline B exists to measure.
+        if sp.get("may_use_kmas", True):
+            raise ValueError(
+                "preregistered.splitting.may_use_kmas must be false.  The "
+                "threshold is calibrated on the different-envelope control, "
+                "whose verdict comes from EUV connectivity; agreement with "
+                "KMAS is an OUTCOME of the rule, never its target (hard "
+                "rule 8, PI decision D4).")
+        if not sp.get("agreement_is_outcome", False):
+            raise ValueError(
+                "preregistered.splitting.agreement_is_outcome must be true.")
+        # The rank form only.  The same depth in quiet-Sun units separates at
+        # AUC 0.5824 against 0.9835 -- it is the number a reader computes
+        # first and the one that does not work.
+        if sp.get("field_unit_form_licensed", True):
+            raise ValueError(
+                "preregistered.splitting.field_unit_form_licensed must be "
+                "false.  Only the WITHIN-FRAME PERCENTILE form of the saddle "
+                "depth transfers; the field-unit form separates at AUC "
+                "0.5824 (splitting note section 3).")
+        # Changing the object definition invalidates both measurements that
+        # were made on the old one.  Neither may be assumed to transfer.
+        for k in ("requires_gate_rerun", "requires_recall_rerun"):
+            if not sp.get(k, False):
+                raise ValueError(
+                    f"preregistered.splitting.{k} must be true.  A splitting "
+                    "rule changes what an object IS, so the W3b gate verdict "
+                    "and the KMAS recall curve belong to the old detector "
+                    "and do not transfer (PI decision D1, hard rule 8).")
+        # THE THRESHOLD IS DERIVED.  Every quantity that determines it is
+        # registered above, so a hand-set value would be a number with no
+        # procedure behind it -- which is the opposite of a pre-registration.
+        thr = sp.get("threshold_pct", None)
+        if thr is not None and not isinstance(thr, (int, float)):
+            raise ValueError(
+                "preregistered.splitting.threshold_pct must be null (not yet "
+                "calibrated) or the number calibrate_splitting_rule.py "
+                "derived.  It is never set by hand.")
+        if not (0.0 < float(sp.get("target_false_merge_rate", 0)) < 0.5):
+            raise ValueError(
+                "preregistered.splitting.target_false_merge_rate must lie in "
+                "(0, 0.5).")
+
     xl = getattr(p, "crosslink", None)
     if xl:
         # Hard rule 8 / decision D4, restated where W6 can reach it.  KMAS is

@@ -388,3 +388,93 @@ def test_detect_sections_name_leaves_and_restamp_nothing():
                            ("photometry_q", PHOTOMETRY_Q_SECTIONS)):
         assert section_hash(before, sections) == section_hash(after, sections), (
             f"a W4 edit restamped the {name} products")
+
+
+# ------------------------------------------------- the splitting rule (W6c)
+def _rejects(tmp_path, key, value, match):
+    """Flip one registered constant and show load_config refuses the file."""
+    raw = yaml.safe_load(CONFIG_PATH.read_text())
+    raw["preregistered"]["splitting"][key] = value
+    p = tmp_path / f"bad_{key}.yaml"
+    p.write_text(yaml.safe_dump(raw))
+    with pytest.raises(ValueError, match=match):
+        load_config(p, reload=True)
+    load_config(reload=True)          # restore the real config for later tests
+
+
+def test_the_splitting_rule_may_not_be_calibrated_on_the_sunspot_record(tmp_path):
+    """The one thing this pre-registration exists to prevent.
+
+    KMAS is near-side only and the near side rotates at hazard H1's period,
+    so a threshold tuned to minimise blending would write an m = 3 term into
+    the object definition Headline B exists to measure (hard rule 8, D4).
+    """
+    sp = load_config().preregistered.splitting
+    assert sp is not None, "preregistered.splitting is missing"
+    assert sp["may_use_kmas"] is False
+    assert sp["agreement_is_outcome"] is True
+    _rejects(tmp_path, "may_use_kmas", True, "may_use_kmas")
+
+
+def test_only_the_rank_form_of_the_saddle_depth_is_licensed(tmp_path):
+    """AUC 0.9835 in percentile points, 0.5824 in quiet-Sun units.
+
+    The field-unit form is the number a reader computes first and the one
+    that does not separate, so the config refuses to license it.
+    """
+    sp = load_config().preregistered.splitting
+    assert sp["statistic"] == "depth_aperture_pct"
+    assert sp["field_unit_form_licensed"] is False
+    _rejects(tmp_path, "field_unit_form_licensed", True,
+             "field_unit_form_licensed")
+
+
+def test_a_splitting_rule_forces_the_gate_and_the_recall_to_be_remeasured(tmp_path):
+    """Both measurements belong to a DETECTOR, not to the data.
+
+    Changing what an object is invalidates the W3b gate verdict and the KMAS
+    recall curve alike; neither may be declared to transfer.
+    """
+    sp = load_config().preregistered.splitting
+    for k in ("requires_gate_rerun", "requires_recall_rerun"):
+        assert sp[k] is True, k
+        _rejects(tmp_path, k, False, k)
+
+
+def test_the_threshold_is_derived_and_never_set_by_hand(tmp_path):
+    """Every quantity that determines theta is registered beside it.
+
+    A hand-set threshold is a number with no procedure behind it, which is
+    the opposite of a pre-registration.  The config accepts null (not yet
+    calibrated) or a number; anything else is refused.
+    """
+    sp = load_config().preregistered.splitting
+    for k in ("control", "control_verdict_source", "match_sep_deg",
+              "match_mu", "matching", "track_set", "n_resample", "seed",
+              "target_false_merge_rate"):
+        assert k in sp, f"{k} determines theta and must be registered"
+    assert sp["control_verdict_source"] == "euv_connectivity"
+    assert 0.0 < sp["target_false_merge_rate"] < 0.5
+
+    _rejects(tmp_path, "threshold_pct", "eleven", "threshold_pct")
+
+
+def test_adding_the_splitting_block_staled_no_earlier_workstream():
+    """Hard rule 12, demonstrated rather than promised.
+
+    `preregistered:` is registered as DOTTED LEAVES, so a later workstream
+    adding its own constants must not restamp an earlier stage's products.
+    These are the published hashes of W3, W3b, W4, W5 and W6.
+    """
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "pipelines"))
+    import _w3_common, _w4_common, _w6_common
+
+    assert _w3_common.work_hash().startswith("ec88fabc")
+    assert _w3_common.work_hash_q().startswith("20df7e1e")
+    assert _w4_common.work_hash_w4().startswith("edf5874a")
+    assert _w4_common.work_hash_upgrade().startswith("f277d62c")
+    assert _w4_common.work_hash_promoted().startswith("e83b7071")
+    assert _w4_common.work_hash_track().startswith("e406c120")
+    assert _w6_common.work_hash_crosslink().startswith("29a7a838")
