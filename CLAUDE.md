@@ -325,8 +325,9 @@ data/ output/                gitignored, on /d0
 [w5-tracking.md](docs/results/w5-tracking.md)
 and [w6-crosslink.md](docs/results/w6-crosslink.md).
 
-> ### THE SPLITTING RULE: REGISTERED TWICE, CALIBRATED TWICE, HALTED TWICE.
-> ### No threshold is written.  Attempt 1 failed TRANSFER, attempt 2 failed mu.
+> ### THE SPLITTING RULE: REGISTERED 3x, CALIBRATED 3x, HALTED 3x.
+> ### NO THRESHOLD IS WRITTEN, and the third failure is the informative one:
+> ### THE CONTROL CANNOT ANSWER THE QUESTION AT THE SEPARATION IT IS ASKED AT.
 >
 > `docs/plans/splitting_rule.md`, registered in `ffbcac5` with
 > `threshold_pct: null` **before the number existed** -- W3b's pattern
@@ -390,11 +391,43 @@ and [w6-crosslink.md](docs/results/w6-crosslink.md).
 > the limb: H1 written into the object definition, which is what the check
 > exists to catch.
 >
-> **The tolerance was NOT relaxed and `threshold_pct` is still `null`.**
-> Plan section 11.4 writes down three ways forward -- a per-mu-bin median
-> lookup (the pattern `track/drift_mu.py` already uses), going back to the
-> aperture form with a re-specified coincidence floor, or stopping -- and
-> takes none. **Two honest attempts have each hit a registered guard.**
+> **The tolerance was NOT relaxed.**
+>
+> ### ATTEMPT 3, re-registered by the PI: a PER-MU MEDIAN LOOKUP.
+>
+> `track/drift_mu.py`'s pattern -- a table, **no functional form** (D28),
+> nothing forced monotone (D20), an unmeasured bin keeps the pooled value
+> and is **flagged**, W6's drift_mu bin ladder verbatim. The replacement
+> guard is **harder, not softer**: the false-merge rate is flat BY
+> CONSTRUCTION under a lookup, so what must be flat is the **SPLIT RATE on
+> real objects** -- the quantity an m = 3 term in the object definition
+> would show up in.
+>
+> **FAIL, worst +69.5% against 20%**, and theta itself swings **4x between
+> ADJACENT bins** (1.71 at mu 0.3-0.4, 7.49 at 0.2-0.3). That is not a
+> threshold, it is noise.
+>
+> **AND THE REASON IS STRUCTURAL.** Within-object pairs sit a median
+> **5.11 deg** apart; only **1669 of 160 000** control pairs (**1.04%**) sit
+> within 10.1 deg, and per mu bin that pool is **8 to 450 DISTINCT pairs**.
+> The match COUNT looks healthy (99%+) because the draw is with replacement
+> from that tiny pool -- a 5th PERCENTILE of 16 distinct values is noise
+> however often it is drawn. **A "known-separate pair 5 deg apart" is nearly
+> a contradiction in a catalogue whose objects are DEFINED BY CONNECTIVITY**:
+> two bright maxima that close are joined into one object and become a
+> `within` pair. **The control can say what 35 deg looks like; it cannot say
+> what a genuinely-separate 5 deg pair looks like.** This also retroactively
+> qualifies attempt 1: its sd 0.09 across matching draws measures the DRAW,
+> not the pool.
+>
+> **I STOPPED AT THREE.** A fourth variant chosen now would be chosen
+> BECAUSE the first three failed, which is the pattern that empties a
+> pre-registration of meaning. What is not in doubt: the saddle separates
+> (AUC 0.9835), blending is large (46.75%), blended objects are 4x larger.
+> What is in doubt is whether any THRESHOLD on it can be set without either
+> the sunspot record (forbidden, D4) or a control that does not exist at the
+> relevant separation. Plan section 12.4 lists what remains, and all of it
+> is different in kind from re-registering the threshold again.
 >
 > The probe re-run that produced the deployable columns left **every
 > pre-existing column bit-identical** in all three products; it added five

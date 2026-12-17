@@ -897,6 +897,48 @@ preregistered:
     # be wrongly called one region.  5% is the conventional operating point
     # and is chosen for being conventional, not for what it yields.
     target_false_merge_rate: 0.05
+    #
+    # RE-REGISTERED AGAIN 2026-12-16, by the PI, after the second
+    # calibration halted at the mu check: theta ran 2.918 -> 4.665 across
+    # the mu bins, two outside the 20% tolerance and a 52% swing between
+    # ADJACENT bins.  That failure is REAL, not a mis-specified floor --
+    # sunspot positions are fixed physical places but WHICH MAXIMA ARE
+    # RESOLVABLE is not, so foreshortening moves the object's own topology
+    # and with it the depth distribution the threshold is a percentile of.
+    #
+    # THE FIX IS THE ONE THIS REPO HAS ALREADY ACCEPTED ONCE.
+    # `track/drift_mu.py` removes exactly this kind of systematic with a
+    # per-mu MEDIAN LOOKUP and no functional form, and D28 is why: a fitted
+    # curve on few points per bin manufactures precision that is not there.
+    # theta becomes a TABLE, one value per mu bin, each the 5th percentile
+    # of THAT BIN'S OWN control.  There is no scalar threshold any more, so
+    # `threshold_pct` stays null -- it is not a number waiting to be filled.
+    #
+    # WHY THIS IS NOT THE CHECK BEING SHOPPED.  The old guard asked whether
+    # a SCALAR theta was free of mu.  Under a lookup theta is mu-dependent
+    # BY DESIGN, so that question is no longer the right one -- but the
+    # hazard behind it is unchanged, and the replacement guard tests it
+    # directly and is harder: the SPLIT RATE on real objects must be flat in
+    # mu.  The false-merge rate is flat by construction (each bin's theta is
+    # its own control's 5th percentile); the split rate is NOT, and nothing
+    # forces it to pass.  It is the quantity Headline B actually cares
+    # about, because a decision that varies with the viewing angle is an
+    # m = 3 term in the object definition.
+    threshold_form:          per_mu_lookup       # was: a scalar
+    threshold_estimator:     bin_percentile      # the bin's OWN control
+    functional_form:         none                # D28: a lookup, never a fit
+    monotone_in_mu:          false               # measured, not imposed (D20)
+    # The bins are W6's drift_mu ladder verbatim -- an existing registered
+    # choice in this project, not a new one invented for this rule.
+    threshold_mu_bins:       [0.0, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
+    min_pairs_per_bin:       500
+    # drift_mu's pattern again: a pair whose bin was never measured keeps
+    # the pooled value and is FLAGGED, never silently dropped.
+    unmeasured_bin_policy:   pooled_theta_and_flag
+    # The guard that REPLACES mu-flatness of theta.
+    split_rate_flatness:
+      max_rate_variation:    0.20     # of the pooled split rate
+      min_bins_evaluated:    5
     threshold_pct:           null     # DERIVED.  Never edited by hand.
 
     # ---- what must hold for the rule to be DEPLOYABLE ----

@@ -145,6 +145,112 @@ def theta_from(sig: pd.DataFrame, de: pd.DataFrame, cfg: dict,
             int(np.median(sizes)))
 
 
+
+def mu_lookup(sig: pd.DataFrame, de: pd.DataFrame, reg: dict, stat: str,
+              pooled: float) -> tuple[bool, list[dict], list[dict]]:
+    """A theta per mu bin, and the guard that the SPLIT RATE is flat.
+
+    The `track/drift_mu.py` pattern: a lookup, **no functional form**, and a
+    bin that was never measured keeps the pooled value and is flagged
+    rather than silently dropped.  D28 is why there is no fit -- a curve
+    through few points per bin manufactures precision that is not there --
+    and D20 is why nothing is forced monotone: the shape is reported as
+    measured.
+
+    The false-merge rate is flat **by construction** here, since each bin's
+    theta is its own control's 5th percentile.  The split rate on real
+    objects is not, and that is the guard.
+    """
+    edges = list(reg["threshold_mu_bins"])
+    min_n = int(reg["min_pairs_per_bin"])
+    smu = 0.5 * (sig.mu_a.to_numpy(dtype=float)
+                 + sig.mu_b.to_numpy(dtype=float))
+    cmu = 0.5 * (de.mu_a.to_numpy(dtype=float)
+                 + de.mu_b.to_numpy(dtype=float))
+    d = sig[stat].to_numpy(dtype=float)
+    q = 100.0 * float(reg["target_false_merge_rate"])
+
+    rows, split = [], np.zeros(len(sig), dtype=bool)
+    assigned = np.zeros(len(sig), dtype=bool)
+
+    # THE NUMBER THAT EXPLAINS THE REST.  The signal pairs sit a median
+    # ~5 deg apart; a control pair that close is nearly a contradiction in
+    # terms, because two bright maxima 5 deg apart are JOINED into one
+    # object by the detector and become a `within` pair.  So the matched
+    # draw reuses a tiny pool of distinct close controls, and a 5th
+    # PERCENTILE of that pool is noise even when the match COUNT looks
+    # healthy.  Printed per bin so the instability below is diagnosable
+    # rather than mysterious.
+    near = float(np.median(sig.sep_deg.to_numpy(dtype=float))) + 5.0
+    n_near = int((de.sep_deg.to_numpy(dtype=float) <= near).sum())
+    print(f"  signal median separation {np.median(sig.sep_deg):.2f} deg; "
+          f"control pairs within {near:.1f} deg:\n  {n_near} of {len(de)} "
+          f"({n_near / max(len(de), 1):.4f}) -- the DISTINCT pool every "
+          f"matched draw reuses")
+    print(f"  {'mu bin':12s} {'n_sig':>7s} {'n_ctl':>7s} {'near':>7s} "
+          f"{'theta':>8s} {'split':>8s} {'source':>10s}")
+    for lo, hi in zip(edges[:-1], edges[1:]):
+        ms = (smu >= lo) & (smu < hi)
+        mc = (cmu >= lo) & (cmu < hi)
+        n_s, n_c = int(ms.sum()), int(mc.sum())
+        if n_s < min_n or n_c < min_n:
+            # UNMEASURED: pooled theta, flagged.  Never dropped.
+            th = pooled
+            src = "pooled*"
+        else:
+            # MATCHED, exactly as the pooled theta is.  The first version of
+            # this took the raw percentile of the bin's control, which is a
+            # DIFFERENT estimator -- the registered one matches on
+            # separation and mu, and the control's separations are
+            # themselves strongly mu-dependent (34.8 deg at mu 0.2-0.3
+            # against 51.7 at 0.7-0.8, because near the limb you see a
+            # narrower strip of longitude).  Skipping the match let that
+            # sampling effect straight into the threshold and put the
+            # lookup at 7.2-12.9 where the pooled value is 4.01.
+            th, _, _ = theta_from(sig[ms], de[mc].reset_index(drop=True),
+                                  reg, stat=stat,
+                                  n_resample=max(10, int(reg["n_resample"]) // 4))
+            src = "bin"
+        if not np.isfinite(th):
+            th, src = pooled, "pooled*"
+        split[ms] = d[ms] >= th
+        assigned |= ms
+        rate = float(np.mean(d[ms] >= th)) if n_s else float("nan")
+        n_near_bin = int((de.sep_deg.to_numpy(dtype=float)[mc] <= near).sum())
+        rows.append({"mu_lo": lo, "mu_hi": hi, "n_signal": n_s,
+                     "n_control": n_c, "n_control_near": n_near_bin,
+                     "theta": th, "split_rate": rate,
+                     "from_bin": src == "bin"})
+        print(f"  {lo:.2f}-{hi:.2f}   {n_s:7d} {n_c:7d} {n_near_bin:7d} "
+              f"{th:8.4f} {rate:8.4f} {src:>10s}")
+
+    meas = [r for r in rows if r["from_bin"] and np.isfinite(r["split_rate"])]
+    pooled_rate = float(split[assigned].mean())
+    g = reg["split_rate_flatness"]
+    tol, min_bins = float(g["max_rate_variation"]), int(g["min_bins_evaluated"])
+    print(f"\n  pooled split rate {pooled_rate:.4f} over "
+          f"{int(assigned.sum())} pairs; {len(meas)} bins measured "
+          f"(floor {min_bins})")
+    ok = len(meas) >= min_bins
+    if not ok:
+        print(f"  TOO FEW MEASURED BINS -- the guard cannot be evaluated.")
+    worst = 0.0
+    for r in meas:
+        dev = abs(r["split_rate"] - pooled_rate) / pooled_rate
+        r["rate_dev"] = dev
+        worst = max(worst, dev)
+        print(f"    mu {r['mu_lo']:.2f}-{r['mu_hi']:.2f}  split "
+              f"{r['split_rate']:.4f}  dev {dev:+.1%}  "
+              f"[{'ok' if dev <= tol else 'OUTSIDE ' + format(tol, '.0%')}]")
+        ok &= dev <= tol
+    print(f"  SPLIT-RATE FLATNESS: {'PASS' if ok else 'FAIL'}  "
+          f"(worst {worst:+.1%} against {tol:.0%})")
+    print("  The false-merge rate is flat BY CONSTRUCTION; this is not, and "
+          "nothing\n  forces it to pass.  It is the quantity an m = 3 term "
+          "in the object\n  definition would show up in.")
+    return ok, rows, rows
+
+
 def main() -> int:
     cfg = load_config()
     reg = cfg.preregistered.splitting
@@ -210,39 +316,50 @@ def main() -> int:
           "sub-structure inside one\n  envelope.  The rule under-splits by "
           "construction and cannot manufacture a split.")
 
-    print("\n" + "=" * 72)
-    print("2.  is theta FLAT IN mu?  (an observer-locked threshold is H1)")
-    print("=" * 72)
-    edges = list(reg["mu_bins"])
-    mus = 0.5 * (sig.mu_a.to_numpy(dtype=float)
-                 + sig.mu_b.to_numpy(dtype=float))
-    dmu_c = 0.5 * (de.mu_a.to_numpy(dtype=float)
-                   + de.mu_b.to_numpy(dtype=float))
-    tol = float(reg["max_mu_variation"])
-    rows, mu_ok = [], True
-    for lo, hi in zip(edges[:-1], edges[1:]):
-        s = sig[(mus >= lo) & (mus < hi)]
-        c = de[(dmu_c >= lo) & (dmu_c < hi)]
-        if len(s) < 50 or len(c) < 50:
+    lookup_rows: list[dict] = []
+    if reg.get("threshold_form") == "per_mu_lookup":
+        print("\n" + "=" * 72)
+        print("2.  THE LOOKUP: one theta per mu bin, each from that bin's "
+              "OWN control")
+        print("=" * 72)
+        mu_ok, rows, lookup_rows = mu_lookup(sig, de, reg, stat, theta)
+        tab_extra = {"threshold_form": "per_mu_lookup"}
+    else:
+        print("\n" + "=" * 72)
+        print("2.  is theta FLAT IN mu?  (an observer-locked threshold is H1)")
+        print("=" * 72)
+        tab_extra = {"threshold_form": "scalar"}
+    if reg.get("threshold_form") != "per_mu_lookup":
+        edges = list(reg["mu_bins"])
+        mus = 0.5 * (sig.mu_a.to_numpy(dtype=float)
+                     + sig.mu_b.to_numpy(dtype=float))
+        dmu_c = 0.5 * (de.mu_a.to_numpy(dtype=float)
+                       + de.mu_b.to_numpy(dtype=float))
+        tol = float(reg["max_mu_variation"])
+        rows, mu_ok = [], True
+        for lo, hi in zip(edges[:-1], edges[1:]):
+            s = sig[(mus >= lo) & (mus < hi)]
+            c = de[(dmu_c >= lo) & (dmu_c < hi)]
+            if len(s) < 50 or len(c) < 50:
+                rows.append({"mu_lo": lo, "mu_hi": hi, "n_signal": len(s),
+                             "n_control": len(c), "theta": np.nan,
+                             "rel_dev": np.nan, "within_tol": None})
+                print(f"  mu {lo:.2f}-{hi:.2f}  n_sig {len(s):5d}  n_ctl "
+                      f"{len(c):5d}  -- too few, not evaluated")
+                continue
+            th_b, _, _ = theta_from(s, c.reset_index(drop=True), reg,
+                                    n_resample=max(10, int(reg["n_resample"]) // 4))
+            dev = abs(th_b - theta) / theta
+            ok = bool(dev <= tol)
+            mu_ok &= ok
             rows.append({"mu_lo": lo, "mu_hi": hi, "n_signal": len(s),
-                         "n_control": len(c), "theta": np.nan,
-                         "rel_dev": np.nan, "within_tol": None})
-            print(f"  mu {lo:.2f}-{hi:.2f}  n_sig {len(s):5d}  n_ctl "
-                  f"{len(c):5d}  -- too few, not evaluated")
-            continue
-        th_b, _, _ = theta_from(s, c.reset_index(drop=True), reg,
-                                n_resample=max(10, int(reg["n_resample"]) // 4))
-        dev = abs(th_b - theta) / theta
-        ok = bool(dev <= tol)
-        mu_ok &= ok
-        rows.append({"mu_lo": lo, "mu_hi": hi, "n_signal": len(s),
-                     "n_control": len(c), "theta": th_b, "rel_dev": dev,
-                     "within_tol": ok})
-        print(f"  mu {lo:.2f}-{hi:.2f}  n_sig {len(s):5d}  n_ctl {len(c):5d}"
-              f"  theta {th_b:7.3f}  dev {dev:+.1%}  "
-              f"[{'ok' if ok else 'OUTSIDE ' + format(tol, '.0%')}]")
-    print(f"  mu check: {'PASS' if mu_ok else 'FAIL'} "
-          f"(tolerance {tol:.0%} of the pooled theta)")
+                         "n_control": len(c), "theta": th_b, "rel_dev": dev,
+                         "within_tol": ok})
+            print(f"  mu {lo:.2f}-{hi:.2f}  n_sig {len(s):5d}  n_ctl {len(c):5d}"
+                  f"  theta {th_b:7.3f}  dev {dev:+.1%}  "
+                  f"[{'ok' if ok else 'OUTSIDE ' + format(tol, '.0%')}]")
+        print(f"  mu check: {'PASS' if mu_ok else 'FAIL'} "
+              f"(tolerance {tol:.0%} of the pooled theta)")
 
     print("\n" + "=" * 72)
     print("3.  TRANSFER: is the calibrated statistic the DEPLOYED one?")
@@ -329,7 +446,9 @@ def main() -> int:
     print("4.  verdict")
     print("=" * 72)
     ok = bool(mu_ok and tr_ok and np.isfinite(theta))
-    tab = pd.DataFrame(rows)
+    tab = pd.DataFrame(lookup_rows if lookup_rows else rows)
+    for k, v in tab_extra.items():
+        tab[k] = v
     tab["theta_pooled"] = theta
     tab["theta_sd"] = sd
     tab["yield_co_envelope"] = yield_frac
@@ -340,6 +459,8 @@ def main() -> int:
     tab["may_write_threshold"] = ok
     tab.to_parquet(probe_dir() / OUT, index=False)
     man = {"theta_pct": theta if ok else None, "theta_sd": sd,
+           "threshold_form": tab_extra["threshold_form"],
+           "lookup": lookup_rows if ok else None,
            "mu_check": mu_ok, "transfer_check": tr_ok,
            "may_write_threshold": ok,
            "yield_co_envelope": yield_frac,
@@ -352,11 +473,18 @@ def main() -> int:
     (probe_dir() / MANIFEST).write_text(json.dumps(man, indent=1))
 
     if ok:
-        print(f"  THETA = {theta:.4f} percentile points MAY be written to")
-        print(f"  preregistered.splitting.threshold_pct.")
+        if lookup_rows:
+            print("  THE LOOKUP MAY BE PUBLISHED.  There is no scalar "
+                  "threshold to write into\n  the config: "
+                  "`threshold_pct` stays null by design, and the table is "
+                  "the product.")
+        else:
+            print(f"  THETA = {theta:.4f} percentile points MAY be written "
+                  f"to\n  preregistered.splitting.threshold_pct.")
     else:
         print("  NO THRESHOLD IS WRITTEN.  "
-              f"mu check {'pass' if mu_ok else 'FAIL'}, "
+              f"{'split-rate flatness' if lookup_rows else 'mu check'} "
+              f"{'pass' if mu_ok else 'FAIL'}, "
               f"transfer check {'pass' if tr_ok else 'FAIL'}.")
         print("  A calibrated number whose deployed form is a different "
               "statistic, or whose\n  value depends on where the observer "

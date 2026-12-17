@@ -1,6 +1,7 @@
 # Pre-registration: the saddle splitting rule
 
-> ## OUTCOME: TWO calibrations, TWO halts, and NO threshold written.
+> ## OUTCOME: THREE calibrations, THREE halts, and NO threshold written.
+> ## The third failure says the CONTROL cannot answer the question.
 >
 > **Attempt 1** (§10), apertures at sunspot-group positions: θ = 11.19, μ
 > check **passed**, transfer check **failed** at a floor that was
@@ -11,9 +12,16 @@
 > construction** — and the μ check now **fails for real**. θ runs 2.92 at
 > μ 0.3–0.5 to 4.67 at μ 0.85–1.0.
 >
-> `preregistered.splitting.threshold_pct` is still `null`.
+> **Attempt 3** (§12), re-registered as a **per-μ median lookup** — the
+> `track/drift_mu.py` pattern: the split rate stays 3–5× variable across μ,
+> and the per-bin θ is **unstable** (1.71 to 7.49 between adjacent bins)
+> because only **1.0%** of control pairs sit as close together as the
+> within-object pairs it must be matched against.
+>
+> `preregistered.splitting.threshold_pct` is still `null`. **I stopped
+> here rather than try a fourth variant** — see §12.4.
 
-**Status: REGISTERED TWICE; CALIBRATED TWICE; HALTED BOTH TIMES.** `preregistered.splitting.threshold_pct`
+**Status: REGISTERED THREE TIMES; CALIBRATED THREE TIMES; HALTED EACH TIME.** `preregistered.splitting.threshold_pct`
 is `null` in this commit. Every quantity that determines it is registered here
 and in `config/project.yaml`; the number is derived by
 `pipelines/calibrate_splitting_rule.py` in the next commit, and may never be
@@ -321,3 +329,102 @@ is not obviously wrong — nothing so far says the rule is *needed*, only
 that blending is large.
 
 **Nothing is adopted and `threshold_pct` is still `null`.**
+
+---
+
+## 12. Third re-registration — the per-μ median lookup
+
+**PI direction, 2026-12-16**, taking §11.4's option 1. θ becomes a **table**,
+one value per μ bin, each the 5% false-merge point of *that bin's own*
+matched control. No functional form (D28), nothing forced monotone (D20), and
+a bin below `min_pairs_per_bin` keeps the pooled value and is **flagged** —
+`track/drift_mu.py`'s pattern exactly. Bins are W6's drift_mu ladder verbatim.
+
+### 12.1 The replacement guard, and why it is not check-shopping
+
+The old guard asked whether a **scalar** θ was free of μ. Under a lookup θ is
+μ-dependent *by design*, so that question is no longer the right one — but the
+hazard is unchanged, and the replacement tests it **directly and harder**:
+the **split rate on real objects must be flat in μ**.
+
+The false-merge rate is flat *by construction* (each bin's θ is its own
+control's 5th percentile). The split rate is not, and nothing forces it to
+pass. It is precisely the quantity an m = 3 term in the object definition
+would show up in.
+
+### 12.2 Result: FAIL, and the lookup is unstable
+
+| μ bin | n signal | n control | **near** | θ | split rate | deviation |
+|---|---:|---:|---:|---:|---:|---:|
+| 0.00–0.20 | 1 315 | 180 | 8 | *pooled* | 0.3247 | not evaluated |
+| 0.20–0.30 | 2 714 | 720 | 16 | 7.4947 | 0.1415 | **+68.8%** |
+| 0.30–0.40 | 5 401 | 2 160 | 51 | **1.7059** | 0.7680 | **+69.5%** |
+| 0.40–0.50 | 8 644 | 5 682 | 59 | 3.9194 | 0.4463 | +1.5% |
+| 0.50–0.60 | 12 557 | 12 913 | 138 | 5.1600 | 0.3268 | **+27.9%** |
+| 0.60–0.70 | 17 252 | 23 978 | 209 | 3.1698 | 0.5527 | **+22.0%** |
+| 0.70–0.80 | 24 423 | 40 597 | 323 | 2.4237 | 0.6617 | **+46.0%** |
+| 0.80–0.90 | 34 650 | 51 680 | 415 | 5.0611 | 0.3757 | +17.1% |
+| 0.90–1.00 | 36 286 | 22 090 | 450 | 5.2656 | 0.3658 | +19.3% |
+
+`near` is the number of control pairs within 10.1° — the median within-object
+separation plus 5° — and is the pool every matched draw reuses.
+
+Split-rate flatness **FAILS**, worst +69.5% against 20%. And θ itself swings
+**4×** between adjacent bins (1.71 at μ 0.3–0.4, 7.49 at 0.2–0.3), which is
+not a threshold, it is noise.
+
+### 12.3 Why — and this is the finding
+
+**`near` is the column that explains everything.** The within-object pairs
+sit a median **5.11°** apart. Only **1 669 of 160 000** control pairs (1.04%)
+sit within 10.1°, and per μ bin that pool is **8 to 450 distinct pairs**. The
+match *count* looks healthy — 99%+ of signal rows find a match — because the
+draw is with replacement from that tiny pool. A **5th percentile** of a pool
+of 16 distinct values is noise, however many times it is drawn.
+
+**And the scarcity is structural, not a sampling accident.** A "known-separate
+pair 5° apart" is close to a contradiction in a catalogue whose objects are
+*defined by connectivity*: two bright maxima that close are joined into one
+object, and thereby become a `within` pair. The cross-object pairs that
+survive at small separation are the atypical ones — two objects that happen
+to be near but unconnected.
+
+> **The control can say what a 35° separation looks like. It cannot say what
+> a genuinely-separate 5° pair looks like, because at 5° the detector has
+> already decided they are one object.**
+
+That circularity is not removed by any re-registration of the threshold. It
+also retroactively qualifies **§10**: attempt 1's θ = 11.19 was matched
+against the same thin pool of close controls, so its stability across
+*matching draws* (sd 0.09) measures the draw, not the pool.
+
+### 12.4 I stopped here
+
+Three attempts have each hit a different registered guard, and the third
+diagnoses a limit of the calibration design rather than of the threshold. A
+fourth variant chosen now would be chosen *because the first three failed*,
+which is the pattern that empties a pre-registration of meaning. The honest
+position is that **the control-calibrated saddle rule does not have a
+threshold this data can supply**, and that is a result.
+
+What is **not** in doubt: Arm A's saddle genuinely separates (AUC 0.9835 on
+matched draws), blending is genuinely large (46.75%), and blended objects are
+genuinely 4× larger. What is in doubt is whether any *threshold* on it can be
+set without either the sunspot record (forbidden, D4) or a control that does
+not exist at the relevant separation.
+
+**Options that remain are the PI's**, and they are different in kind from
+re-registering the threshold again:
+
+- **Report blending as a measured property** and leave the catalogue
+  unsplit — the W9 selection function takes the object definition as given
+  either way, and blending is then a covariate rather than a correction.
+- **Pre-register a splitting rule on grounds that are not a control at all**
+  — e.g. a fixed persistence floor chosen from the instrument's resolution,
+  with blending reported afterwards as an outcome. That is a weaker
+  justification but an honest one, and it is testable against the W3b gate.
+- **Accept the promoted (adaptive) detector for W9 only**, which already
+  splits 72.17% of blended baseline objects without any new rule, at a
+  recall cost that `kmas_agreement.md` quantifies.
+
+`threshold_pct` is `null` and nothing is adopted.
