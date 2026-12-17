@@ -25,7 +25,8 @@ from .style import STATUS, caption, palette
 
 __all__ = ["depth_control_figure", "topology_figure", "kinematic_figure",
            "temporal_figure", "shuffle_figure", "channel_figure",
-           "gate_figure", "cadence_figure", "null_figure", "all_figures"]
+           "gate_figure", "cadence_figure", "null_figure",
+           "agreement_figure", "all_figures"]
 
 _NOT_A_RULE = ("This is a DIAGNOSTIC. It selects nothing, and no splitting "
                "rule may be adopted from it without a prior "
@@ -559,9 +560,105 @@ def null_figure(rates, self_test=None, excess=None, *, mode="light"):
     return fig
 
 
+# --------------------------------------------------------------------- s10
+def agreement_figure(tab, miss=None, *, mode="light"):
+    """s10 -- recall against blending, and what the misses are made of.
+
+    The left panel is the trade-off the PI's question comes down to: every
+    cell of both ladders, recall up against the fraction of recovered
+    sunspot groups that had to share their EUV object.  Contours of
+    `one_to_one` = recall * (1 - blending) are drawn so the reader can see
+    the shape of that surface WITHOUT the figure naming a winner -- it is a
+    near-side, observer-locked quantity and choosing a cell by it is what
+    PI decision D4 forbids.  No point is starred and no cell is labelled
+    'best'.
+    """
+    p = palette(mode)
+    col = p["categorical"]
+    n = 2 if miss is None else 3
+    fig, axes = plt.subplots(1, n, figsize=(5.3 * n, 4.2))
+
+    ax = axes[0]
+    xs = np.linspace(0.0, 0.62, 160)
+    for lev in (0.3, 0.4, 0.5, 0.6, 0.7, 0.8):
+        ys = lev / (1 - xs)
+        ok = ys <= 1.0                       # recall is a fraction: clip, do
+        if not ok.any():                     # not let the contour run off
+            continue
+        ax.plot(xs[ok], ys[ok], lw=0.7, ls=":", color=p["grid"], zorder=1)
+        ax.text(xs[ok][-1], ys[ok][-1], f" {lev:.1f}", fontsize=6,
+                color=p["text_secondary"], va="bottom", ha="right")
+    for i, (det, g) in enumerate(tab.groupby("detector")):
+        g = g.sort_values(["rung", "min_area_deg2"])
+        for floor, gg in g.groupby("min_area_deg2"):
+            gg = gg.sort_values("rung")
+            ax.plot(gg.blending, gg.recall, "-o", color=col[i], lw=1.2,
+                    ms=5 if floor == 15.0 else 4,
+                    mfc=col[i] if floor == 15.0 else p["surface"],
+                    label=f"{det}, {floor:.0f} deg2", zorder=3)
+        for r in g.itertuples(index=False):
+            ax.annotate(f"{r.rung:.1f}", (r.blending, r.recall),
+                        textcoords="offset points", xytext=(5, -2),
+                        fontsize=6, color=p["text_secondary"])
+    ax.set_ylim(0.40, 1.03)
+    ax.set_xlim(0.05, 0.63)
+    ax.set_xlabel("blending: recovered groups sharing an EUV object")
+    ax.set_ylabel("near-side KMAS recall")
+    ax.set_title("the trade-off, both ladders")
+    ax.legend(fontsize=6.5, frameon=False, loc="lower right")
+    ax.grid(alpha=0.25, lw=0.5)
+
+    ax = axes[1]
+    t2 = tab.sort_values("one_to_one")
+    lab = [f"{r.detector[:4]} {r.rung:.1f}x/{r.min_area_deg2:.0f}"
+           for r in t2.itertuples(index=False)]
+    y = np.arange(len(t2))
+    ax.barh(y, t2.recall, 0.62, color=col[0], label="recall")
+    ax.barh(y, t2.one_to_one, 0.62, color=STATUS["warning"],
+            label="and not shared (1:1)")
+    ax.set_yticks(y)
+    ax.set_yticklabels(lab, fontsize=6.5)
+    ax.set_xlabel("fraction of near-side sunspot group-days")
+    ax.set_title("DESCRIPTIVE -- NOT AN OBJECTIVE FUNCTION")
+    ax.legend(fontsize=6.5, frameon=False, loc="lower right")
+    ax.grid(alpha=0.25, lw=0.5, axis="x")
+
+    if miss is not None and len(miss):
+        ax = axes[2]
+        ct = [[int(((~miss.above_threshold) & (~miss.any_looser)).sum()),
+               int(((~miss.above_threshold) & (miss.any_looser)).sum())],
+              [int(((miss.above_threshold) & (~miss.any_looser)).sum()),
+               int(((miss.above_threshold) & (miss.any_looser)).sum())]]
+        ct = np.asarray(ct, dtype=float)
+        im = ax.imshow(ct, cmap="YlOrBr", aspect="auto")
+        for i in range(2):
+            for j in range(2):
+                ax.text(j, i, f"{int(ct[i, j])}\n{ct[i, j] / ct.sum():.1%}",
+                        ha="center", va="center", fontsize=9,
+                        color="black" if ct[i, j] < ct.max() * 0.6 else "white")
+        ax.set_xticks([0, 1])
+        ax.set_xticklabels(["no looser cell\nreaches it",
+                            "some looser cell\ndoes"], fontsize=7)
+        ax.set_yticks([0, 1])
+        ax.set_yticklabels(["below the rung\n(FAINT)",
+                            "above the rung\n(SMALL)"], fontsize=7)
+        ax.set_title("the misses at the product cell")
+        fig.colorbar(im, ax=ax, fraction=0.046, label="group-days")
+
+    caption(fig, "Where the sunspot record and the EUV catalogue disagree. "
+                 "Loosening buys recall and costs blending along every arm "
+                 "of both ladders; the adaptive detector buys the reverse. "
+                 "The dotted contours are recall x (1 - blending): a shape, "
+                 "not a target. KMAS is NEAR-SIDE ONLY and the near side "
+                 "rotates at hazard H1's period, so no cell may be CHOSEN "
+                 "by any quantity here (hard rule 8, PI decision D4).", mode)
+    return fig
+
+
 def all_figures(out_dir, *, sp=None, ct=None, summ=None, kin=None, tmp=None,
                 gate=None, verdict=None, ch=None, mk=None, cad=None, rates=None,
-                self_test=None, excess=None):
+                self_test=None, excess=None, agree=None,
+                miss=None):
     """Render whatever the probe has produced, light and dark."""
     from .style import save_both_modes
     made = []
@@ -593,4 +690,8 @@ def all_figures(out_dir, *, sp=None, ct=None, summ=None, kin=None, tmp=None,
         made += save_both_modes(
             lambda m: null_figure(rates, self_test, excess, mode=m),
             out_dir, "s09_autocorrelation_nulls")
+    if agree is not None and len(agree):
+        made += save_both_modes(
+            lambda m: agreement_figure(agree, miss, mode=m),
+            out_dir, "s10_kmas_agreement")
     return made

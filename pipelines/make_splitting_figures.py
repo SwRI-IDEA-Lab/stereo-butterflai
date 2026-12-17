@@ -61,6 +61,10 @@ def main() -> int:
     rates = _read(probe_dir() / "cadence_null_rates.parquet", "the nulls")
     stest = _read(probe_dir() / "null_self_test.parquet", "null calibration")
     excess = _read(probe_dir() / "cadence_null_excess.parquet", "the excess")
+    agree = _read(probe_dir() / "kmas_agreement_ladder.parquet",
+                  "the KMAS agreement ladder")
+    miss = _read(probe_dir() / "kmas_miss_classified.parquet",
+                 "the classified misses")
 
     verdict = None
     vj = probe_dir() / "png_fits_gate.json"
@@ -70,7 +74,7 @@ def main() -> int:
     made = viz.all_figures(out_dir, cad=cad, rates=rates, self_test=stest,
                            excess=excess, sp=sp, ct=ct, summ=summ, kin=kin,
                            tmp=tmp, gate=gate, verdict=verdict, ch=ch,
-                           mk=png_channel_mk)
+                           mk=png_channel_mk, agree=agree, miss=miss)
     for p in made:
         print(f"  wrote {p.relative_to(ROOT)}")
     print(f"{len(made)} files -> {out_dir.relative_to(ROOT)}")

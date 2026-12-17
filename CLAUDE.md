@@ -29,6 +29,7 @@ butterflai2. The scientific plan is [OUTLINE.md](OUTLINE.md) — **read §3
 | [docs/results/w6-crosslink.md](docs/results/w6-crosslink.md) | **the W6 results report**: the KMAS cross-link, the recurrence table, the score, and **§2, defect D29 and the corrected recall** |
 | [docs/plans/w6.md](docs/plans/w6.md) | the W6 plan, written before the code, with the PI's four decisions of 2026-12-16 |
 | [docs/notes/splitting_signals.md](docs/notes/splitting_signals.md) | **the splitting diagnostic**: which signal could separate two sunspot groups inside one EUV object. Arm A (the saddle) carries it, Arms B and C do not at the spans available, the PNG gate passes. **Not a pre-registration** |
+| [docs/notes/kmas_agreement.md](docs/notes/kmas_agreement.md) | **where the two catalogues disagree**: the miss is half SMALL and half FAINT, the ladder's recall ceiling is +0.041, and the two detectors occupy DISJOINT corners of the recall/blending plane. **Names no cell** |
 | [docs/notes/fragmentation.md](docs/notes/fragmentation.md) | **answered by W5**: blended envelopes merge/split ~2x as often and live 3 nodes against 9, and 72% resolve into separate promoted tracks. Still not a splitting rule -- that would be a pre-registration |
 | `research_notes/STEREO EUV active region tracking/` | what was measured first-hand during scoping |
 
@@ -287,6 +288,9 @@ pipelines/
   probe_splitting_nulls.py   the 6-h tail against three AUTOCORRELATION-
                              PRESERVING nulls (D33).  Section 0 calibrates
                              every null on data built to have no signal
+  probe_kmas_agreement.py    where EUV and the sunspot record disagree, in
+                             BOTH directions, over all 12 cells.  DIAGNOSTIC,
+                             SELECTS NOTHING -- see docs/notes/kmas_agreement.md
   check_leakage_null.py      is W6's leakage shuffle a null?  D33's question
                              asked of W6; found D34 instead.  CHANGES NO
                              PUBLISHED NUMBER
@@ -312,6 +316,60 @@ data/ output/                gitignored, on /d0
 [w4-detection.md](docs/results/w4-detection.md),
 [w5-tracking.md](docs/results/w5-tracking.md)
 and [w6-crosslink.md](docs/results/w6-crosslink.md).
+
+> ### AGREEMENT WITH THE SUNSPOTS: the miss is HALF SMALL, HALF FAINT, and
+> ### the ceiling is +0.041 recall.  No cell is named, and none may be.
+>
+> `pipelines/probe_kmas_agreement.py`, asked by the PI on 2026-12-16.
+> Diagnostic standing, keyed on nothing, `config/project.yaml` untouched;
+> `verify_w4.py` 50/0, `verify_w5.py` 37/0, `verify_w6.py` 48/0 and 405
+> tests still pass. The note is
+> [docs/notes/kmas_agreement.md](docs/notes/kmas_agreement.md).
+>
+> **D29 is a QUARTER of the apparent misses.** The benchmark tables predate
+> the repair, so 131 phantom group-days at Carrington (0, 0) would have been
+> **131 of 533** -- all at one Carrington-FIXED longitude. Removed by the
+> CONJUNCTION, which is unique where no single field is (`lat == 0` alone
+> catches 133, `lon == 0` alone 133, `area == 0` exactly 131); recall
+> reproduces W6's **0.9265 -> 0.9434 on 7235 -> 7104** to four decimals.
+> One phantom WAS recovered -- (0, 0) fell inside a real object once.
+>
+> **Of 402 misses: 199 (50.1%) sit ABOVE the 1.9x level** -- bright enough,
+> lost to the area floor -- **and 198 (49.9%) below it**, where no rung
+> reaches. They are different objects: median KMAS area **7.8** for the
+> small against **26.9** for the faint and **95.0** for the recovered. The
+> faint ones are 3x larger and still make no 304 A excess: a sunspot group
+> with no EUV counterpart is a PHYSICAL statement. **Not a limb effect** --
+> the missed sit CLOSER to disc centre (mu 0.818 against 0.784).
+>
+> **111 group-days (28.0% of misses, 1.56% of all 7104) are unreachable by
+> the WHOLE pre-registered ladder**, so loosening could buy at most
+> **0.9844** against 0.9434: a ceiling **+0.041** away.
+>
+> **The two detectors occupy DISJOINT corners and neither dominates**:
+> baseline recall 0.91-0.98 at blending 0.39-0.56, adaptive 0.47-0.74 at
+> 0.10-0.20. **Blended objects are 4x larger** (474.8 deg2 against 123.0 at
+> the product cell) -- blending is carried by large envelopes, which is the
+> object a saddle rule would split.
+>
+> **`2.2x / 4 deg2` reads the SAME recall as the product cell (0.9441
+> against 0.9434) with SEVEN POINTS less blending (0.3938 against
+> 0.4675)** -- licensed, pre-registered, unoccupied. **Recording it is the
+> correct handling; moving to it is not.** That is a cell re-picked on a
+> near-side statistic after the fact, which is exactly D4. `one_to_one` =
+> recall x (1 - blending) is reported for all 12 cells SO THAT no one cell
+> can be presented as the answer: descriptive, never an objective function.
+>
+> **Three cross-checks reproduce published numbers through a DIFFERENT
+> path** (W4 re-detects, W6 reads label maps, this reads benchmark shards):
+> blending 0.4675 against 0.4674, recall 0.9434 against 0.9434, adaptive
+> 3.0x/15 recall 0.5390 against 0.5390.
+>
+> **The splitting rule should be calibrated on the DIFFERENT-ENVELOPE
+> CONTROL**, not on this table: pairs known to be separate, matched on
+> separation and mu, with no sunspot information in the loop. Agreement is
+> then the OUTCOME. Any rule still needs its own pre-registration and would
+> force the W3b gate and KMAS recall to be re-measured.
 
 > ### THE SPLITTING DIAGNOSTIC: the SADDLE carries it; time and motion do not.
 >
@@ -986,6 +1044,7 @@ python pipelines/probe_splitting_channels.py # Arm D, gated on the 304 PNG
 python pipelines/probe_splitting_cadence.py  # Arm B at 6 h, gated on the same
 python pipelines/probe_splitting_nulls.py    # the tail, against 3 nulls (D33)
 python pipelines/check_leakage_null.py       # is W6's leakage null a null? (D34)
+python pipelines/probe_kmas_agreement.py     # recall AND blending, all 12 cells
 python pipelines/verify_pngs.py              # the PNG mirror; must be 0 bad
 bash   pipelines/run_w5.sh --detach          # the whole W5 chain, survives a disconnect
 bash   pipelines/run_w5.sh --status          # from any later shell, any day
