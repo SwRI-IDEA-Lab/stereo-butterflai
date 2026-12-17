@@ -32,6 +32,7 @@ butterflai2. The scientific plan is [OUTLINE.md](OUTLINE.md) — **read §3
 | [docs/plans/w6.md](docs/plans/w6.md) | the W6 plan, written before the code, with the PI's four decisions of 2026-12-16 |
 | [docs/notes/splitting_signals.md](docs/notes/splitting_signals.md) | **the splitting diagnostic**: which signal could separate two sunspot groups inside one EUV object. Arm A (the saddle) carries it, Arms B and C do not at the spans available, the PNG gate passes. **Not a pre-registration** |
 | [docs/plans/splitting_rule.md](docs/plans/splitting_rule.md) | **the splitting rule's PRE-REGISTRATION**, and §10 its outcome: theta = 11.19, mu check passes, **the transfer check FAILS and no threshold is written** |
+| [docs/notes/mu_death_rate.md](docs/notes/mu_death_rate.md) | **can the baseline's mu-dependent death rate be fixed?** No -- not downstream. Gap bridging is inert, a per-mu contrast floor makes it worse, the cause is the object definition. And **defect D37: the gate's sigma is the death COUNT** (corr 0.996) |
 | [docs/notes/kmas_agreement.md](docs/notes/kmas_agreement.md) | **where the two catalogues disagree**: the miss is half SMALL and half FAINT, the ladder's recall ceiling is +0.041, and the two detectors occupy DISJOINT corners of the recall/blending plane. **Names no cell** |
 | [docs/notes/fragmentation.md](docs/notes/fragmentation.md) | **answered by W5**: blended envelopes merge/split ~2x as often and live 3 nodes against 9, and 72% resolve into separate promoted tracks. Still not a splitting rule -- that would be a pre-registration |
 | `research_notes/STEREO EUV active region tracking/` | what was measured first-hand during scoping |
@@ -337,6 +338,11 @@ pipelines/
                              from the CONTROL alone.  REFUSES to write one if
                              the transfer or mu check fails -- see
                              docs/plans/splitting_rule.md
+  probe_mu_death.py          CAN the baseline's mu-dependent death rate be
+                             repaired?  Five sections, SELECTS NOTHING: no
+                             cell named, no threshold written, max_sigma
+                             untouched, headline set not moved.  Section 4
+                             is a control on W10's OWN pre-registration
   probe_kmas_agreement.py    where EUV and the sunspot record disagree, in
                              BOTH directions, over all 12 cells.  DIAGNOSTIC,
                              SELECTS NOTHING -- see docs/notes/kmas_agreement.md
@@ -502,6 +508,90 @@ and [w10-survival.md](docs/results/w10-survival.md).
 > measured rotation rate (hard rules 7, 15); the blinded control is not
 > re-run on the promoted set; 64% of passages straddle a cadence gap; and
 > nobody has tried to fix the baseline's mu-dependent death rate.
+
+> ### THE mu-DEPENDENT DEATH RATE CANNOT BE FIXED DOWNSTREAM -- and the
+> ### GATE THAT CAUGHT IT IS A COUNTING STATISTIC (D37).
+>
+> `pipelines/probe_mu_death.py`, asked by the PI on 2026-12-16: W10's open
+> item, attempted. Diagnostic standing, keyed on nothing,
+> `config/project.yaml` **untouched** -- all seven published section hashes
+> AND the config hash `288b9793` unmoved; `verify_w4.py` 50/0,
+> `verify_w5.py` 37/0, `verify_w6.py` 48/0, `verify_w10.py` 32/0 and 442
+> tests still pass. The note is
+> [docs/notes/mu_death_rate.md](docs/notes/mu_death_rate.md).
+>
+> **THE MECHANISM IS ONE LINE.** At equal area, limb objects are DIMMER:
+> median peak contrast **9.58 -> 6.94** from mu >= 0.9 to mu < 0.5 while
+> median area is flat (56.6 -> 52.5 deg2). That is residual CLV in the AR
+> cores -- **D20**, which W3b deliberately did not fully correct because
+> the version that works passes the H1 gate by construction. An object
+> nearer the threshold flickers out. The adaptive detector sits at 2x the
+> contrast and reads mu-ratio 1.078.
+>
+> **A TRACK END IS NOT ONE THING.** `strict`: **76% `policy_end`** (has a
+> successor; the policy ended the track anyway), 2.9% `unassociated`
+> (tracker lost it), 21.2% `undetected` (detector lost it). The mu
+> dependence is in ALL THREE and is **strongest where the detector owns
+> it** (1.396). **Redefining death as lineage loss makes it WORSE, 1.281
+> -> 1.382** -- so the obvious first move is dead.
+>
+> **REPAIR A, the gap horizon: COMPLETELY INERT.** mu-ratio **1.285,
+> 1.274, 1.281, 1.286, 1.287** across gaps 0-6 while the death rate falls
+> 15%. They do not come back two, four or six frames later.
+>
+> **REPAIR B, a per-mu contrast floor: WORSE, or only by deletion.** Under
+> `strict` the mu-ratio rises at every rung (1.281 -> 1.341) and the
+> amplitude falls only once **80% of the catalogue is gone**. Under
+> `dominant_parent` it is a rout: **1.391 -> 1.669** and the m = 3
+> amplitude **more than doubles** (0.0872 -> 0.1892). Keeping the
+> brightest keeps the large blended envelopes, so the cure concentrates
+> the disease.
+>
+> **IT IS THE OBJECT DEFINITION.** Over all licensed cells,
+> **corr(blending, mu-ratio) = +0.558 (strict) / +0.826
+> (dominant_parent)**; every baseline cell sits at blending 0.287-0.447
+> and mu-ratio 1.17-1.40, every adaptive cell at 0.079-0.245 and 1.01-1.20.
+> Same foreshortening that failed the splitting rule's mu check at attempt
+> 2. Both upstream routes are closed: the splitting rule is halted 3x, and
+> a better limb conditioning re-opens the W3b gate and KMAS recall.
+> **Blending does NOT predict m = 3** (-0.372 / +0.031) -- the first sign
+> the gate is measuring something else.
+>
+> ### DEFECT D37: the gate's sigma IS the death count, to corr 0.996.
+>
+> W4's caveat (1) -- `sigma = frac_m * sqrt(N / n_bins)`, *quote the
+> decomposition, never sigma alone* -- was written for the promotion gate
+> and **I did not carry it into W10's pre-registration**, which compares
+> two sets differing **2.4x in detections and 6x in deaths**. Subsampling
+> the baseline with the rule held fixed: the m = 3 **amplitude is FLAT
+> across a 10x range of N** (0.0610-0.0706 strict, spread 16%;
+> 0.0867-0.1016 dp, 17%) while sigma runs **8.19 -> 2.11** and **8.17 ->
+> 1.81**. **corr(sqrt(deaths), sigma) = +0.9959 / +0.9983.**
+>
+> **And under `strict` the PROMOTED set's amplitude is HIGHER than the
+> baseline's: 0.0645 against 0.0619.** The set that passed has the more
+> observer-locked death pattern; it passed because it has a sixth as many
+> deaths. Under `dominant_parent` there IS a real amplitude gap (0.0872
+> against 0.0537, 1.6x) -- but nothing like 8.17 against 0.85. Draw sd is
+> ~1.3-1.5, so the honest statement is **not** "the baseline passes" but
+> **"at matched N the verdict is indeterminate and the amplitudes are the
+> same."**
+>
+> **NOTHING WAS ACTED ON.** `max_sigma` still reads 3.0 and
+> `config._validate` still refuses any other value; `gate_verdict` is
+> exactly as the PI recorded it; the headline is still on the promoted
+> set; no cell is named. CLAUDE.md's open item said whether `max_sigma`
+> should have been an amplitude threshold **must NOT be answered by
+> editing it now** -- this answers it empirically without touching the
+> constant. **A gate re-specified on amplitude is a new pre-registration,
+> written before it is scored.**
+>
+> **What this leaves the PI**: the mu-dependent death rate is real and not
+> repairable downstream; the gate verdict overstates the gap between the
+> detectors; and if that reopens the headline set, the prize is **0.9434
+> recall against 0.5390** -- with the 1.28-1.39 mu systematic travelling
+> alongside as a stated one. That is a decision taken AFTER a gate, like
+> the first one, and should be recorded that way.
 
 > ### THE SPLITTING RULE: REGISTERED 3x, CALIBRATED 3x, HALTED 3x.
 > ### NO THRESHOLD IS WRITTEN, and the third failure is the informative one:
@@ -1347,6 +1437,7 @@ python pipelines/probe_splitting_channels.py # Arm D, gated on the 304 PNG
 python pipelines/probe_splitting_cadence.py  # Arm B at 6 h, gated on the same
 python pipelines/probe_splitting_nulls.py    # the tail, against 3 nulls (D33)
 python pipelines/check_leakage_null.py       # is W6's leakage null a null? (D34)
+python pipelines/probe_mu_death.py           # can the mu-dependent death rate be fixed?
 python pipelines/probe_kmas_agreement.py     # recall AND blending, all 12 cells
 python pipelines/measure_maxima_pairs.py     # maxima-seeded pairs; KMAS not read
 python pipelines/calibrate_splitting_rule.py # theta from the control; may write NOTHING
