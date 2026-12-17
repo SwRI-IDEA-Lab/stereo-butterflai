@@ -63,7 +63,8 @@ DEFINITIONS = ("s1_track_identity", "s2_lineage_connectivity",
 def s2_edge_mask(edges: pd.DataFrame, min_fraction: float) -> np.ndarray:
     """Edges that carry a REAL merge or split, not a grazing contact.
 
-    ``max(frac_of_parent, frac_of_child) >= min_fraction``.  Both columns are
+    ``max(frac_of_parent, frac_of_child) >= min_fraction``, OR ``mutual``.
+    Both parts are
     stored, so this is a pure predicate and a reader can re-derive it -- or
     apply a different fraction to the same graph -- without re-associating
     anything.  That is why ``merge_split_min_fraction`` was never swept:
@@ -72,7 +73,15 @@ def s2_edge_mask(edges: pd.DataFrame, min_fraction: float) -> np.ndarray:
     """
     fp = edges["frac_of_parent"].to_numpy(dtype=float)
     fc = edges["frac_of_child"].to_numpy(dtype=float)
-    return np.maximum(fp, fc) >= float(min_fraction)
+    real = np.maximum(fp, fc) >= float(min_fraction)
+    # ...OR the edge carries identity at all.  A `mutual` edge is each
+    # endpoint's own largest overlap, and 28 of this set's 21 109 strict
+    # identity edges (0.133%) sit BELOW the 0.20 fraction -- a region whose
+    # largest partner is a small one.  Without the union, S1 could hold
+    # where S2 failed and the ladder would not be ordered, which
+    # verify_w10.py caught.  `mutual` is a stored column and not a policy,
+    # so S2 stays policy-free.
+    return real | edges["mutual"].to_numpy(dtype=bool)
 
 
 def _node_index(nodes: pd.DataFrame) -> dict[tuple[int, int], int]:

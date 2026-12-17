@@ -45,7 +45,9 @@ def _edges(rows):
     """rows: (pos_from, label_from, pos_to, label_to, frac_p, frac_c)."""
     cols = ["pos_from", "label_from", "pos_to", "label_to",
             "frac_of_parent", "frac_of_child"]
-    return pd.DataFrame(rows, columns=cols)
+    df = pd.DataFrame(rows, columns=cols)
+    df["mutual"] = True
+    return df
 
 
 # ------------------------------------------------------------------ geometry
@@ -144,8 +146,23 @@ def test_s2_edge_mask_is_a_pure_predicate_over_stored_columns():
     e = _edges([(0, 1, 1, 1, 0.50, 0.10),     # real merge partner
                 (0, 2, 1, 1, 0.05, 0.05),     # grazing contact
                 (0, 3, 1, 1, 0.10, 0.30)])    # real, via the child's share
+    e["mutual"] = False
     got = V.s2_edge_mask(e, 0.20)
     assert list(got) == [True, False, True]
+
+
+def test_s2_also_follows_a_small_but_mutual_link():
+    """S1 must imply S2, and a mutual-maximum link can be a TINY overlap.
+
+    28 of one set's 21 109 strict identity edges sit below the 0.20
+    fraction, so without the union the ladder would not be ordered --
+    verify_w10.py caught exactly that.
+    """
+    e = _edges([(0, 1, 1, 1, 0.05, 0.05)])
+    e["mutual"] = True
+    assert list(V.s2_edge_mask(e, 0.20)) == [True]
+    e["mutual"] = False
+    assert list(V.s2_edge_mask(e, 0.20)) == [False]
 
 
 def test_max_reachable_pos_follows_merges_and_splits():

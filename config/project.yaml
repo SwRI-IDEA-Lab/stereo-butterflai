@@ -1141,6 +1141,51 @@ preregistered:
       # rate is 1.018 because most tracks never leave the near side.
       report_both_denominators: true
 
+    # ---- THE GATE'S OUTCOME, AND THE PI'S DECISION ON IT ----
+    # WRITTEN AFTER THE GATE RAN, AND SAYING SO.  Everything above this
+    # sub-block was registered before any W10 code existed; this was not,
+    # and pretending otherwise would be worse than the edit.
+    #
+    # The gate FAILED on the baseline set (m3_share 6.19% / 9.08 sigma
+    # strict, 8.72% / 8.21 dominant_parent) and PASSED on the promoted one
+    # (6.45% / 2.30 and 5.37% / 0.80).  `end_rate_ratio` -- the statistic
+    # Headline A's passage definition actually depends on -- PASSED
+    # everywhere at under 1.7 sigma: the terminator itself is clean.
+    #
+    # The mechanism was measured rather than guessed.  The death rate
+    # depends on the WINNING OBSERVER'S mu -- baseline 1.281 (strict) and
+    # 1.391 (dominant_parent) between mu < 0.5 and mu >= 0.9, against the
+    # promoted detector's 1.078 and 1.104 -- and the three observers
+    # separate over 3.6 years, so that becomes a WANDERING multi-lobed
+    # modulation in observer longitude.  The m = 3 phase confirms it:
+    # 177, 62, 152, 142 deg across 2011-2014.
+    #
+    # WHY SWITCHING THE HEADLINE SET IS NOT DECISION D4.  D4 forbids a
+    # NEAR-SIDE statistic from re-picking an operating point after the
+    # fact.  The gate is a far-side, purely geometric validity check and no
+    # KMAS quantity enters it.  W5 chose the baseline on RECALL, which is
+    # near-side completeness; the gate asks whether the number means
+    # anything at all.  Those are different questions, and the second one
+    # decides whether the first is worth asking.  Both sets are measured
+    # and the baseline's failure is published in full -- which is what
+    # `disagreement_is_a_result` below already required.
+    gate_verdict:
+      decided:                 2026-12-16
+      decided_after_the_gate:  true        # stated, not hidden
+      baseline_verdict:        fail
+      promoted_verdict:        pass
+      headline_set:            promoted_primary
+      baseline_published_as:   contaminated_comparison
+      # THE THRESHOLD WAS NOT RELAXED.  `terminator_gate.max_sigma` above
+      # still reads 3.0 and `config._validate` refuses any other value, so
+      # this decision cannot be converted into a loosened gate by a later
+      # edit.  A 6% effect at 9 sigma on 59 013 nodes is a SMALL EFFECT
+      # MEASURED PRECISELY and max_sigma is a detectability criterion
+      # rather than a size one -- that argument is recorded, and it was
+      # NOT acted on.  Restating a floor after seeing the value it must
+      # clear is what emptied the splitting rule three times.
+      threshold_was_relaxed:   false
+
     # ---- scope (section 8) ----
     policies:                  [strict, dominant_parent]
     track_sets:                [baseline_primary, promoted_sensitivity]

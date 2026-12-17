@@ -27,6 +27,8 @@ butterflai2. The scientific plan is [OUTLINE.md](OUTLINE.md) — **read §3
 | [docs/results/w4-detection.md](docs/results/w4-detection.md) | **the W4 results report**: the catalogue, the wrap measurement, KMAS recall, and **§9, the gated upgrade and the PROMOTE verdict** |
 | [docs/results/w5-tracking.md](docs/results/w5-tracking.md) | **the W5 results report**: the lineage graph, both identity policies, the drift profile, and **§6, why the pre-registered survival statistic is vacuous** |
 | [docs/results/w6-crosslink.md](docs/results/w6-crosslink.md) | **the W6 results report**: the KMAS cross-link, the recurrence table, the score, and **§2, defect D29 and the corrected recall** |
+| [docs/results/w10-survival.md](docs/results/w10-survival.md) | **the W10 results report**: the denominator D26 said was missing, the three survival rungs, **the terminator gate that FAILED on the baseline set**, and the degeneracy retired at population level |
+| [docs/plans/w10.md](docs/plans/w10.md) | **Headline A's PRE-REGISTRATION**, written before any W10 code existed, and its amendment after the gate ran |
 | [docs/plans/w6.md](docs/plans/w6.md) | the W6 plan, written before the code, with the PI's four decisions of 2026-12-16 |
 | [docs/notes/splitting_signals.md](docs/notes/splitting_signals.md) | **the splitting diagnostic**: which signal could separate two sunspot groups inside one EUV object. Arm A (the saddle) carries it, Arms B and C do not at the spans available, the PNG gate passes. **Not a pre-registration** |
 | [docs/plans/splitting_rule.md](docs/plans/splitting_rule.md) | **the splitting rule's PRE-REGISTRATION**, and §10 its outcome: theta = 11.19, mu check passes, **the transfer check FAILS and no threshold is written** |
@@ -157,6 +159,33 @@ These are not style preferences. Each one has a defect behind it.
     significance comes from a shuffle null. The same rule extends hard rule
     15: `track/rotation.py` may import neither `drift.py` nor `drift_mu.py`.
 
+22. **A far-side crossing is GEOMETRY, not a detection, and the qualifier
+    may never see past it.** The crossing is "Earth-visible at `pos`,
+    Earth-invisible at `pos + 1`, because the Sun turned" -- no edge is
+    consulted, so a region whose identity is lost AT the terminator still
+    enters the denominator. Select the denominator on anything that happens
+    after the crossing and only the passages identity already survived are
+    left, which is D26 rebuilt one layer down.
+    `preregistered.survival.qualifier.may_use_post_crossing_information` is
+    validated false and `tests/test_survival.py` pins it with a region seen
+    exactly once and never again.
+
+23. **S3 is NOT an upper bound, whatever the pre-registration called it
+    (D35).** Its tolerance is derived from the chance null at 0.05, which
+    gives +/-3.0 deg in longitude -- narrower than the rotation-law
+    prediction error over a 14-day blind interval (Howard alone drifts
+    -7.0 deg at |lat| 30). Only **40.8%** of regions S2 says survived fall
+    inside it. Quote S3 as a second LOWER bound, say the headline has no
+    bound above it, and never loosen `chance_match_target` to fix this.
+
+24. **The science series is not uniformly sampled, and a 14-day statistic
+    feels it.** 95 cadence steps exceed 0.6 d and the largest is 10.5 d;
+    only **35.87%** of Earth-blind passages have a gap-free interval, and
+    survival reads **0.5960** on those against **0.5198** on the rest. Any
+    statistic spanning days must carry `blind_interval_complete` or its
+    equivalent. It is a property of the INTERVAL, not of the outcome, so
+    recording it does not breach rule 22.
+
 ## Layout
 
 ```
@@ -200,6 +229,18 @@ stereo_butterflai/
                              colours.  index 0 is NO COVERAGE, not darkness,
                              and ONLY RANK STATISTICS transfer         (W6b)
   viz/splitting.py           the s01-s09 figure set                     (W6b)
+  viz/w10.py                 the v01-v06 figure set                     (W10)
+  track/passages.py          W10: Earth-blind passages.  A CROSSING IS
+                             GEOMETRY, NOT A DETECTION -- a region whose
+                             identity is lost AT the terminator still enters
+                             the denominator, which is the whole difference
+                             from survived_transit (D26)
+  track/survival.py          the three rungs as predicates over the stored
+                             graph.  S2 (lineage connectivity) is PRIMARY and
+                             policy-free; purity is a COLUMN, never a cut
+  catalog/survival_schema.py the passage table, validated ON WRITE.  RAISES
+                             on `survived_transit`: D26 may not re-enter
+                             through W10's own product
   catalog/ stats/                                                  (W7..W9)
                              W5 and W6 read `_w4_common.tracking_catalogue()`
                              -- the PI's choice, never a hard-coded filename
@@ -305,6 +346,26 @@ pipelines/
   verify_pngs.py             the PNG mirror against the listing, the ledger,
                              SPICE and the FITS cadence
   make_splitting_figures.py  the probe figure set s01-s09
+  _w10_common.py             W10's ONE work hash and paths.  Keys on
+                             TRACK_SECTIONS, never CROSSLINK: W10 reads no
+                             KMAS quantity at any point
+  build_passages.py          W10 stage 1: THE DENOMINATOR, printed before any
+                             outcome.  Too few passages IS the finding
+  measure_survival.py        W10 stage 2: the three rungs, purity, the
+                             qualifier surface.  S3's tolerance is DERIVED
+                             from the null, never set by hand
+  test_terminator_gate.py    W10 stage 3: THE GATE, and it can halt W10.  Runs
+                             BEFORE stage 2 on purpose
+  test_survival_nulls.py     W10 stage 4: the tracker ladder and the chance
+                             null, the latter VALIDATED on H0 data
+  measure_earth_equivalent.py  W10 stage 5: what an Earth-only catalogue would
+                             have recorded.  BOTH denominators, always
+  run_w10.sh                 the whole W10 chain, detachable.  THE GATE RUNS
+                             SECOND and can halt it; --ignore-gate continues
+                             only because gate_verdict records the decision,
+                             and it changes NO threshold
+  verify_w10.py              32 cross-checks against things W10 did not write
+  make_w10_figures.py        the W10 figure set v01-v06
   make_fixtures.py           synthetic fixture (--check verifies reproducibility)
   make_real_fixture.py       reduce downloaded FITS into the committed fixture
   make_kmas_fixture.py       extract the KMAS excerpt incl. its F2 defect
@@ -315,7 +376,7 @@ data/ output/                gitignored, on /d0
 
 ## Status
 
-**W0, W1, W2, W3, W3b, W4, W5 and W6 are complete.** See the reports:
+**W0, W1, W2, W3, W3b, W4, W5, W6 and W10 are complete.** See the reports:
 [w0-scaffolding.md](docs/results/w0-scaffolding.md),
 [w1-harvest-ingest.md](docs/results/w1-harvest-ingest.md),
 [w2-geometry.md](docs/results/w2-geometry.md),
@@ -323,7 +384,124 @@ data/ output/                gitignored, on /d0
 [w3b-brightness-dependent-gate.md](docs/results/w3b-brightness-dependent-gate.md),
 [w4-detection.md](docs/results/w4-detection.md),
 [w5-tracking.md](docs/results/w5-tracking.md)
-and [w6-crosslink.md](docs/results/w6-crosslink.md).
+[w6-crosslink.md](docs/results/w6-crosslink.md)
+and [w10-survival.md](docs/results/w10-survival.md).
+
+> ### W10 / HEADLINE A: ~55% OF REGIONS SURVIVE AN EARTH-BLIND PASSAGE.
+> ### The denominator D26 said was missing now exists -- and THE GATE FAILED
+> ### ON THE BASELINE SET, which is why the headline is on the promoted one.
+>
+> The report is
+> [docs/results/w10-survival.md](docs/results/w10-survival.md); the
+> pre-registration is [docs/plans/w10.md](docs/plans/w10.md), committed in
+> `61be90f` **before any W10 code existed**. Adding it moved **ZERO**
+> published section hashes; the config hash moved `e2e5790a -> 7fbb3730`,
+> and that movement is the record. `verify_w10.py` **32 checks**;
+> `verify_w4.py` 50/0, `verify_w5.py` 37/0, `verify_w6.py` 48/0 still pass.
+>
+> **THE NUMERATOR WAS NEVER THE PROBLEM.** `survived_transit` reads 1.0000
+> because a transit is DEFINED as a far-side run inside one track (D26);
+> the denominator counted only the passages where the answer was already
+> yes. W10 builds the other one, and it can because **THE FAR SIDE IS
+> FULLY OBSERVED**: a crossing is a fact about **a longitude and a clock**,
+> not an edge, so a region whose identity is lost AT the terminator still
+> enters the denominator. **276 qualifying passages** at the headline cell
+> against **77** completed transits; 237 rows never return at all.
+> Cross-checked law-free against W2's ephemeris: 100% Earth-visible at
+> their own epoch, 100% gone one step later, median `blind_days` **14.01**
+> against the geometric 13.67.
+>
+> **NO KMAS QUANTITY ENTERS W10 AT ANY POINT.** The far side is where
+> Headline A lives and the sunspot record cannot reach it, so hard rule 8
+> and decision D4 do not bite. `SURVIVAL_SECTIONS` keys on
+> `TRACK_SECTIONS`, never `CROSSLINK_SECTIONS` -- keying it on the
+> cross-link would assert a dependency that does not exist (D23's
+> converse), and `verify_w10.py` parses the sources to prove it.
+>
+> ### THE TERMINATOR GATE FAILED, AND THE TWO STATISTICS DISAGREE.
+>
+> `end_rate_ratio` -- the statistic Headline A's passage definition
+> actually depends on -- **PASSES everywhere at under 1.7 sigma: the
+> terminator itself is clean.** `m3_share` **FAILS on the baseline** (6.19%
+> / 9.08 sigma strict, 8.72% / 8.21 dominant_parent) and **PASSES on the
+> promoted set** (6.45% / 2.30, 5.37% / 0.80). The three wedge frames
+> (D14/D15) move nothing.
+>
+> **THE MECHANISM IS MEASURED**, because a gate that says only "fail"
+> cannot be acted on. The death rate depends on the **WINNING OBSERVER'S
+> mu**: baseline **1.281** / **1.391** between mu < 0.5 and mu >= 0.9,
+> promoted 1.078 / 1.104. The observers separate over 3.6 years, so that
+> becomes a **WANDERING** multi-lobed modulation -- the m = 3 phase runs
+> **177, 62, 152, 142 deg** across 2011-2014. The baseline tracker also
+> loses objects **2.5x as often per node**. A region lost because its best
+> observer saw it obliquely is a detector failure counted as a region that
+> did not come back.
+>
+> **PI DECISION 2026-12-16, taken AFTER the gate and recorded as such**
+> (`gate_verdict.decided_after_the_gate: true`): the headline moves to the
+> **promoted set**, the baseline is published in full as the contaminated
+> comparison. **NOT decision D4** -- D4 forbids a NEAR-SIDE statistic from
+> re-picking an operating point; this gate is far-side and purely
+> geometric, and W5 chose the baseline on RECALL, which answers a different
+> question. **THE THRESHOLD WAS NOT RELAXED**: `max_sigma` still reads 3.0
+> and `config._validate` refuses any other value. The argument that a 6%
+> effect at 9 sigma is *a small effect measured precisely* is recorded and
+> **was not acted on**.
+>
+> ### THE RESULT: S2 = 0.5471 (strict) / 0.5600 (dominant_parent), n = 276 / 300.
+>
+> **S2 is near POLICY-FREE, which is exactly why it is primary.** S1 swings
+> **0.2572 -> 0.4633**, a factor 1.8 -- that gap IS the exposure to hazard
+> H3. On gap-free blind intervals S2 is **0.5960**; on the `clean` subset
+> (purity == 1, 86% of rows) it is **0.5000**. **Survival rises steeply
+> with size**: S2 runs **0.4184 (15 deg2) -> 0.5471 -> 0.7037 -> 0.8571
+> (120 deg2)**, while S1 FALLS at 120 because large envelopes merge and
+> `strict` ends a life at every merge.
+>
+> **S3 IS NOT AN UPPER BOUND, and the pre-registration was wrong about
+> it.** Its tolerance is derived from the chance null at 0.05, giving
+> **+/-1.5 deg lat, +/-3.0 deg lon** -- but genuine survivors miss the
+> predicted position by a median **2.67 deg** (p90 **6.88**), and Howard's
+> drift alone is -7.0 deg over 14 d at |lat| 30. **Only 40.8% of S2
+> survivors fall inside the box the null permits.** The claim is
+> **WITHDRAWN**, and `chance_match_target` was NOT loosened. **The headline
+> has a bound below and none above, and that is said with the number.**
+>
+> **THE SERIES IS NOT UNIFORMLY SAMPLED, and it moves the answer.** 95
+> cadence steps exceed 0.6 d, the largest 10.5 d; only **35.87%** of
+> passages have a gap-free blind interval and 88% of the long ones straddle
+> a gap. S2 is **0.5960** gap-free against **0.5198** with a gap.
+> `max_cadence_gap_days` and `blind_interval_complete` travel with every
+> row. The flicker guard `min_blind_days` is **INERT** -- 1, 3, 5 and 8 d
+> give identical counts, because L0 advances monotonically.
+>
+> ### A2: THE DEGENERACY IS RETIRED, and two instruments agree to 3 s.f.
+>
+> **149 of 276 regions (54.7%) would be recorded as two or more distinct
+> regions by any Earth-only catalogue**, mean **2.096** identifiers each,
+> max 4. W5's blinded control -- a re-track of a far-side-CLIPPED label
+> cube, sharing no code -- gives **2.094**. **BOTH DENOMINATORS, ALWAYS**:
+> over all tracks the mean is **1.048**, because most tracks never leave
+> the near side. The blinded cube exists for the BASELINE only, so that
+> corroboration is labelled as a baseline number beside a promoted
+> headline.
+>
+> **Nulls, and the chance null is ITSELF A NULL.** S3 against a circular
+> shift in longitude: **0.3080 vs 0.0392**, 7.9x chance, empirical p
+> **0.0120** (never a z -- D33). On **500 H0 passage sets** that null
+> rejects at **0.0500 where 0.0500 is nominal**, 95% CI [0.0309, 0.0691] --
+> `check_leakage_null.py`'s discipline, applied before the number was
+> quoted. The tracker ladder moves S2 **0.7290 -> 0.8253 across the gap
+> horizon** -- reported as what it is, a statement partly about
+> `max_gap_frames` -- and only **0.7448-0.7870** across the four rotation
+> laws.
+>
+> **Open**: whether `max_sigma` should ever have been a significance
+> threshold rather than an amplitude one (and it must NOT be answered by
+> editing it now); S3 has no usable upper-bound form that does not import a
+> measured rotation rate (hard rules 7, 15); the blinded control is not
+> re-run on the promoted set; 64% of passages straddle a cadence gap; and
+> nobody has tried to fix the baseline's mu-dependent death rate.
 
 > ### THE SPLITTING RULE: REGISTERED 3x, CALIBRATED 3x, HALTED 3x.
 > ### NO THRESHOLD IS WRITTEN, and the third failure is the informative one:
@@ -1154,6 +1332,15 @@ python pipelines/verify_w4.py                # 50 cross-checks incl. the W3b gat
 python pipelines/verify_w5.py                # 37 cross-checks on the lineage and the drift
 python pipelines/w5_report_numbers.py        # every number in the W5 report
 python pipelines/verify_w6.py                # 48 cross-checks on the cross-link and the score
+python pipelines/verify_w10.py               # 32 cross-checks on Headline A
+python pipelines/build_passages.py           # W10 stage 1: the DENOMINATOR, first
+python pipelines/test_terminator_gate.py     # W10 stage 3: THE GATE; can halt W10
+python pipelines/measure_survival.py         # W10 stage 2: the three rungs
+python pipelines/test_survival_nulls.py      # W10 stage 4: both nulls, H0-validated
+python pipelines/measure_earth_equivalent.py # W10 stage 5: the degeneracy, retired
+python pipelines/make_w10_figures.py         # the W10 figure set v01-v06
+bash   pipelines/run_w10.sh --detach         # the whole W10 chain, detachable
+bash   pipelines/run_w10.sh --status         # from any later shell, any day
 python pipelines/w6_report_numbers.py        # every number in the W6 report
 python pipelines/probe_splitting_signals.py  # the splitting diagnostic, Arms A/B/C
 python pipelines/probe_splitting_channels.py # Arm D, gated on the 304 PNG
@@ -1179,6 +1366,26 @@ bash   pipelines/run_w1.sh --status      # from any later shell, any day
 tail -f output/logs/w1_chain_latest.log
 python pipelines/harvest_fits.py --verify   # re-hash the mirror; must be 0 bad
 ```
+
+W10 delivered: the Earth-blind passage denominator
+(`track/passages.py`), the three survival rungs as predicates over the one
+stored lineage graph (`track/survival.py`), the passage table validated on
+write and refusing `survived_transit` outright
+(`catalog/survival_schema.py`), five detachable stages, `verify_w10.py`
+(**32 checks**), 19 new tests, the figure set `v01`-`v06`, the two defects
+D35 and D36, and hard rules 22-24.
+
+Not done in W10, deliberately: re-running W5's blinded control on the
+promoted set (its cube exists for the baseline only, so A2's corroboration
+is labelled a baseline number); any attempt to fix the baseline detector's
+mu-dependent death rate (the finding is published, the repair is not
+attempted); a usable upper-bound form for S3 (every one needs either a
+looser chance target -- a re-registration -- or a per-region drift
+prediction, which hard rules 7 and 15 forbid); a cadence-gap-aware
+denominator (64% of passages straddle a gap, and the gap-free subset is
+reported instead); the sunspot-versus-plage comparison (W10 adds nothing to
+it, and no KMAS quantity entered W10 at all); and anything touching
+Headline B, which is still blocked on two PI decisions.
 
 ## Related repos
 

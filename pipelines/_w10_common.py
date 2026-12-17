@@ -41,7 +41,8 @@ __all__ = [
     "PREFIX", "WEDGE_DATES", "work_hash_survival", "survival", "sv_dir",
     "passages_path", "survival_path", "survival_clean_path",
     "gate_path", "nulls_path", "earth_equivalent_path",
-    "qualifier_ladder", "measured_sets", "ladder_sets", "l0_and_time",
+    "qualifier_ladder", "measured_sets", "ladder_sets", "headline_set",
+    "s3_calibration_path", "l0_and_time",
     "wedge_positions",
     "primary_track_set", "set_tag", "track_sets", "tracker", "track_dir",
 ]
@@ -159,6 +160,39 @@ def measured_sets() -> list[dict]:
              and ts["rotation_law"] == prim["rotation_law"]
              and ts["max_gap_frames"] == prim["max_gap_frames"]]
     return [prim] + other
+
+
+def headline_set() -> dict:
+    """Which set carries the headline.  READ FROM CONFIG, never hard-coded.
+
+    PI, 2026-12-16, AFTER the terminator gate ran and said so in config:
+    the gate failed on the baseline set and passed on the promoted one, so
+    the headline moves to the set whose deaths are not viewpoint-dependent
+    and the baseline is published in full as the contaminated comparison.
+    ``preregistered.survival.gate_verdict`` is the record.
+    """
+    sv = survival()
+    want = str((sv.get("gate_verdict") or {}).get("headline_set",
+                                                  "baseline_primary"))
+    sets = measured_sets()
+    if want == "promoted_primary":
+        for ts in sets[1:]:
+            return ts
+        raise SystemExit("gate_verdict names the promoted set as the "
+                         "headline, but no promoted set was measured")
+    return sets[0]
+
+
+def s3_calibration_path() -> Path:
+    """Where S3's DERIVED tolerance is recorded.
+
+    ``preregistered.survival.s3.tolerance_*`` stay null in config: the
+    tolerance is derived from the place-matched null at
+    ``chance_match_target`` and is never set by hand, so the number lives
+    in a product with a manifest rather than in the registration it was
+    derived under.
+    """
+    return sv_dir() / "s3_tolerance_w10.parquet"
 
 
 def ladder_sets() -> list[dict]:

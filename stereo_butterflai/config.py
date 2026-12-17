@@ -986,6 +986,30 @@ def _validate(cfg: Config) -> None:
                 "passages and the rate over all tracks are different "
                 "statements and neither may be quoted alone.")
 
+        # The gate's threshold may not be relaxed, and the decision taken
+        # on its outcome may not quietly become one.  Both are pinned here
+        # so loosening either is a visible edit to a tested rule.
+        gv = dict(sv.get("gate_verdict") or {})
+        if gv:
+            if float(g.get("max_sigma", 0)) != 3.0:
+                raise ValueError(
+                    "preregistered.survival.terminator_gate.max_sigma must "
+                    "stay 3.0.  The gate failed on the baseline set and the "
+                    "headline moved to the set that PASSED it; changing the "
+                    "threshold as well would convert that decision into a "
+                    "loosened gate, which is the move the splitting rule's "
+                    "mis-specified floor was NOT allowed to make.")
+            if gv.get("threshold_was_relaxed", True):
+                raise ValueError(
+                    "preregistered.survival.gate_verdict."
+                    "threshold_was_relaxed must be false.")
+            if not gv.get("decided_after_the_gate", False):
+                raise ValueError(
+                    "preregistered.survival.gate_verdict."
+                    "decided_after_the_gate must be true: it WAS decided "
+                    "after the gate ran, and a pre-registration that "
+                    "misdates its own amendments is not one.")
+
         # NO RATE MAY BE REGISTERED.  The constants are chosen before the
         # measurement; a rate in this block would mean one was not.
         # Two registered constants legitimately end in `_rate`: the null's
